@@ -7,7 +7,7 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Install Verilator
         run: sudo apt-get update && sudo apt-get install -y verilator
       - uses: astral-sh/setup-uv@v5
