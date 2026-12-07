@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>迷你 TPU 有多快</title>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@800&family=Red+Hat+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--panel:#111c45;--line:#26346b;--ink:#eef1ff;--mute:#a9b3dc;--cyan:#4fc1c6;--yel:#f7e463;--red:#e8452c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2{font-family:"Red Hat Display",sans-serif;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:0 0 .5em}
+h1{font-size:clamp(30px,4vw,46px)}h2{font-size:clamp(22px,2.4vw,30px)}
+p{max-width:70ch;margin:0 0 1em}.mute{color:var(--mute)}
+nav a{color:var(--cyan);margin-right:18px;text-decoration:none}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,44px)}
+.row{display:grid;grid-template-columns:11em minmax(0,1fr) 6.5em;gap:10px;align-items:center;margin:7px 0;font-size:14px}
+.row .t{height:16px;background:#1a2658;border-radius:3px;position:relative}
+.row .t i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--mute)}
+.row.me .t i{background:var(--yel)}.row.me{font-weight:600}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fig{position:relative;height:340px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px "Red Hat Text",sans-serif;fill:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:15px}.scroll{overflow-x:auto}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bad{color:var(--red);font-weight:600}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:8.5em minmax(0,1fr) 5.5em}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <nav><a href="index.html">总览</a><a href="reality.html" aria-current="page" style="color:var(--ink)">有多快</a><a href="paper.html">对照论文</a><a href="roadmap.html">改进规划</a></nav>
+  <h1 style="margin-top:18px">算得对，但不快：同一个模型，Mac 的 CPU 比它快 4.5 倍</h1>
+  <p>迷你 TPU 只有 256 个乘加单元，峰值约 77 GOPS，是 TPU v1（92 TOPS）的 1/1200。“每秒 350 个字符”只在模型很小、而且假设主机通信不花时间时成立。下面都是实测数字，或者用实测数字推出来的估计，图上会标明。</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+  <div>
+    <h2>逐字生成，每秒字符数</h2>
+    <p class="mute">同一个 480 万参数的 GPT。Mac 用 PyTorch float32 实测；迷你 TPU 是 RTL 仿真周期数按 150 MHz 换算。</p>
+    <div id="cmp"></div>
+  </div>
+  <div>
+    <h2>真上板，先被通信拖死</h2>
+    <p class="mute">现在每生成一个字符，主机和芯片之间要传 <b id="hb"></b>，其中 <b id="hi"></b> 是指令：每块权重一条指令，指令存储装不下，每个字符都得重发一遍。按通信和计算不重叠估算：</p>
+    <div class="scroll"><table id="links"></table></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+  <div>
+    <h2>屋顶线：一次只算一行时，阵列 95% 在等权重</h2>
+    <div class="fig" id="roof"></div>
+    <p class="mute" style="margin-top:10px">一个 Transformer 块的 4 个线性层，在 RTL 上实测。横轴是每字节权重被用了几次（等于批大小）。批大小 1 到 4 用的周期数完全一样，因为瓶颈全在搬权重；到 32 以上才是算力说了算。TPU v1 论文里的拐点在每字节约 1350 次乘加，这颗芯片在 16 左右。</p>
+  </div>
+  <div>
+    <h2>一个字符的 41 万周期花在哪</h2>
+    <div id="ops"></div>
+    <h2 style="margin-top:26px">换成更大的模型</h2>
+    <div class="scroll"><table id="big"></table></div>
+  </div>
+</div></section>
+
+<script src="data.js"></script>
+<script>
+{
+const D = window.TPU_DATA, f = n => Math.round(n).toLocaleString();
+const mac = k => D.mac.rows.find(r => r.device === k[0] && r.mode === k[1] && r.batch === k[2]).tok_s;
+const rows = [
+  ["Mac GPU，64 路并发", mac(["mps","decode",64]), 0],
+  ["Mac CPU，64 路并发", mac(["cpu","decode",64]), 0],
+  ["迷你 TPU，64 路并发（估）", D.tpu.decode_b64_est, 1],
+  ["Mac CPU", mac(["cpu","decode",1]), 0],
+  ["Mac GPU", mac(["mps","decode",1]), 0],
+  ["迷你 TPU，理想主机", D.tpu.decode_ideal, 1],
+  ["迷你 TPU，DDR3 带宽", D.tpu.decode_ddr, 1],
+  ["迷你 TPU，USB 2.0 上板", D.links[2].tok_s, 1],
+];
+const mx = Math.log10(rows[0][1]);
+document.getElementById("cmp").innerHTML = rows.map(r =>
+  `<div class="row${r[2] ? " me" : ""}"><span>${r[0]}</span><span class="t"><i style="width:${(Math.max(0, Math.log10(r[1])) / mx * 100).toFixed(1)}%"></i></span><span class="v">${f(r[1])}</span></div>`).join("") +
+  `<p class="mute" style="font-size:13px;margin-top:8px">条形长度按对数刻度。芯片：${D.mac.chip}，PyTorch ${D.mac.torch}。</p>`;
+
+document.getElementById("hb").textContent = (D.host_total / 1e3).toFixed(0) + " KB";
+document.getElementById("hi").textContent = (D.host_bytes["instructions in"] / 1e3).toFixed(0) + " KB";
+document.getElementById("links").innerHTML = "<tr><th>主机接口</th><th>字符/秒</th><th>不重发指令时</th></tr>" +
+  D.links.map(l => `<tr><td>${l.name}</td><td class="n${l.tok_s < 1 ? " bad" : ""}">${l.tok_s < 10 ? l.tok_s.toFixed(2) : f(l.tok_s)}</td><td class="n">${l.tok_s_noinstr < 10 ? l.tok_s_noinstr.toFixed(2) : f(l.tok_s_noinstr)}</td></tr>`).join("");
+
+const ops = Object.entries(D.per_op).sort((a, b) => b[1] - a[1]), tot = D.decode_cycles;
+document.getElementById("ops").innerHTML = ops.map(([k, v]) =>
+  `<div class="row"><span>${k}</span><span class="t"><i style="width:${(v / ops[0][1] * 100).toFixed(1)}%;background:var(--cyan)"></i></span><span class="v">${(v / tot * 100).toFixed(1)}%</span></div>`).join("") +
+  `<p class="mute" style="font-size:13px">每个字符要搬 ${f(D.tiles_per_token)} 块 16×16 权重，平均每块 ${D.cycles_per_tile.toFixed(1)} 个周期（装载要 16）。</p>`;
+
+document.getElementById("big").innerHTML = "<tr><th>模型</th><th>int8 权重</th><th>字符/秒（估）</th></tr>" +
+  `<tr><td>这个 GPT</td><td class="n">4.8 MB</td><td class="n">${f(D.tpu.decode_ddr)}–${f(D.tpu.decode_ideal)}</td></tr>` +
+  `<tr><td>GPT-2 small</td><td class="n">124 MB</td><td class="n">${D.tpu.gpt2_tok_s_ddr.toFixed(0)}–${D.tpu.gpt2_tok_s.toFixed(0)}</td></tr>` +
+  `<tr><td>7B 模型</td><td class="n">7 GB</td><td class="n bad">&lt; 0.3，板上也放不下</td></tr>`;
+
+const box = document.getElementById("roof");
+const draw = () => {
+  const W = box.clientWidth, H = box.clientHeight, l = 52, r = 16, t = 18, b = 44;
+  const x = v => l + Math.log2(v) / 7 * (W - l - r), y = v => H - b - v / 80 * (H - t - b);
+  let s = "";
+  [0, 20, 40, 60, 80].forEach(g => s += `<line x1="${l}" x2="${W - r}" y1="${y(g)}" y2="${y(g)}" stroke="#26346b"/><text x="${l - 8}" y="${y(g) + 4}" text-anchor="end">${g}</text>`);
+  [1, 2, 4, 8, 16, 32, 64, 128].forEach(m => s += `<text x="${x(m)}" y="${H - b + 18}" text-anchor="middle">${m}</text>`);
+  s += `<text x="${(l + W - r) / 2}" y="${H - 6}" text-anchor="middle">乘加次数 / 每字节权重（= 批大小）</text>`;
+  s += `<text x="${l}" y="${t - 4}">GOPS</text>`;
+  const roof = (bw, c) => { const p = [1, 2, 4, 8, 16, 32, 64, 128].map(m => `${x(m)},${y(Math.min(76.8, 2 * m * bw * 150 / 1e3))}`); s += `<polyline points="${p}" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="5 4"/>`; };
+  roof(16, "#a9b3dc"); roof(D.ddr_bpc, "var(--red)");
+  s += `<text x="${x(1.2)}" y="${y(74)}">算力上限 76.8 GOPS</text>`;
+  s += `<text x="${x(1.3)}" y="${y(4.8 * 1.3) - 10}" style="fill:var(--red)">DDR3 1.6 GB/s</text>`;
+  D.roofline.forEach(p => s += `<circle cx="${x(p.M)}" cy="${y(p.gops)}" r="6" fill="var(--yel)"/>`);
+  box.innerHTML = `<svg>${s}</svg>`;
+};
+const ro = new ResizeObserver(draw); ro.observe(box);
+}
+</script>
+</body>
+</html>

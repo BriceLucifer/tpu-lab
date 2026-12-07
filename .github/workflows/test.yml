@@ -1,0 +1,19 @@
+# Builds the RTL with Verilator and runs the bit-exact tests on every push and pull request.
+name: test
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Verilator
+        run: sudo apt-get update && sudo apt-get install -y verilator
+      - uses: astral-sh/setup-uv@v5
+      - name: Build all array sizes
+        run: make all-sizes
+      - name: Random GEMMs vs golden model (4x4 .. 32x32)
+        run: make test-gemm
+      - name: GPT on TPU vs golden model (60 characters)
+        run: uv run -q tests/test_gpt.py 60

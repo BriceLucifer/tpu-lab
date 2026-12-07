@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>代码对照 TPU v1 论文</title>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@800&family=Red+Hat+Text:wght@400;600&family=Red+Hat+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <nav><a href="index.html">总览</a><a href="reality.html">有多快</a><a href="paper.html" aria-current="page">对照论文</a><a href="roadmap.html">改进规划</a></nav>
+  <h1 style="margin-top:18px">每个模块对照 TPU v1 论文：结构照搬，规模缩小 256 倍，有三处做法不同</h1>
+  <p>论文：Jouppi et al., <i>In-Datacenter Performance Analysis of a Tensor Processing Unit</i>, ISCA 2017。下面每一节先写论文怎么做，再写这里怎么做、代码在哪一行、哪里不一样。行号对应当前仓库。</p>
+  <p>本项目只实现 TPU v1 的推理架构：int8 乘法、int32 累加、权重驻留的脉动阵列、由主机送指令。训练（bfloat16、反向传播、优化器）是 TPU v2 才有的能力，不在范围内。</p>
+  <p class="mute"><span class="tag">照做</span>思路一致 <span class="tag diff">不同</span>做法不同 <span class="tag no">没做</span>论文有、这里没有</p>
+
+  <div class="scroll" style="margin-top:22px"><table>
+    <tr><th>部件</th><th>TPU v1</th><th>迷你 TPU</th><th>比例</th></tr>
+    <tr><td>矩阵单元</td><td>256×256 个 8 位乘加，700 MHz</td><td>16×16，按 150 MHz 估算</td><td class="n">1/256</td></tr>
+    <tr><td>峰值</td><td>92 TOPS</td><td>77 GOPS</td><td class="n">约 1/1200</td></tr>
+    <tr><td>统一缓冲区</td><td>24 MiB</td><td>256 KB</td><td class="n">1/96</td></tr>
+    <tr><td>累加器</td><td>4096 × 256 × 32 位 = 4 MiB</td><td>512 × 16 × 32 位 = 32 KB</td><td class="n">1/128</td></tr>
+    <tr><td>权重存储</td><td>8 GiB DDR3，约 34 GB/s</td><td>8 MB，每周期 16 字节（150 MHz 下 2.4 GB/s）</td><td class="n">带宽约 1/14</td></tr>
+    <tr><td>一块权重</td><td>256×256 = 64 KiB，移入要 256 个周期</td><td>16×16 = 256 B，移入要 16 个周期</td><td class="n">1/256</td></tr>
+    <tr><td>拐点（乘加/每字节权重）</td><td>约 1350</td><td>约 16（实测 32 起吃满）</td><td class="n"></td></tr>
+  </table></div>
+
+  <div class="unit">
+    <div>
+      <h2>1. 矩阵单元与处理单元</h2>
+      <p><span class="tag">照做</span>论文的矩阵单元是脉动阵列：权重从上方装入并停留，数据从左边进入，部分和向下流，整块阵列像一道斜着推进的波前。每个周期输出一行 256 个部分和。</p>
+      <p>这里每个处理单元每周期做一次 <code>p_out = p_in + a × w</code>，激活值右移一格，部分和下移一格。乘积是 16 位，要先做符号扩展再加到 32 位的部分和上；测试时故意把符号扩展删掉，随机测试立刻报错。</p>
+      <p><span class="tag diff">不同</span>权重切换的方式。论文说权重是双缓冲的，新一块在后台移入。这里每格有两组权重 <code>w0/w1</code> 和一条移位链 <code>wc</code>，激活值带着 1 位 <code>sel</code> 往右走，每格按这一位选用哪组权重，所以新旧两块权重可以同时在阵列里工作。</p>
+    </div>
+    <div>
+      <p class="file">rtl/pe.v:19–32</p>
+<pre>reg signed [7:0] w0, w1;
+wire signed [7:0]  w    = <b>sel_in ? w1 : w0</b>;
+wire signed [15:0] prod = a_in * w;
+
+always @(posedge clk) begin
+    a_out   &lt;= a_in;            // 激活值往右
+    sel_out &lt;= sel_in;          // 权重组标记跟着走
+    p_out   &lt;= <b>p_in + {{16{prod[15]}}, prod}</b>;  // 部分和往下
+    if (shift_w) wc_out &lt;= wc_in;   // 下一块权重沿列移入
+    if (commit) begin
+        if (commit_bank) w1 &lt;= wc_out;
+        else             w0 &lt;= wc_out;
+    end
+end</pre>
+      <p class="file">rtl/systolic.v:23–40：第 i 行的输入延迟 i 个周期，形成斜着推进的波前。</p>
+    </div>
+  </div>
+
+  <div class="unit">
+    <div>
+      <h2>2. 权重装载（Weight FIFO）</h2>
+      <p><span class="tag">照做</span>论文的 <code>Read_Weights</code> 是“发出地址就算完成”的解耦访问：权重从片外 DRAM 进入一个 4 块深的权重 FIFO，再移进矩阵单元，和计算重叠。</p>
+      <p>这里 <code>LOAD_W</code> 同样不阻塞：装载器花 16 个周期从权重存储读出一块、移进移位链，然后等目标那组权重没有激活值在用了，再一个周期整体切换。</p>
+      <p><span class="tag diff">不同</span>只有 1 块的预取深度（移位链本身），没有 4 块深的 FIFO。逐字生成时每块权重只用一次，所以每块要 20.4 个周期（16 个用来装载），这正是论文里多层感知机和 LSTM 受带宽限制的原因，在这里被原样复现了。</p>
+    </div>
+    <div>
+      <p class="file">rtl/tpu.v:94–106：计分板，决定每条指令什么时候可以发射</p>
+<pre>wire loader_idle = !ld_busy &amp;&amp; !ld_rv &amp;&amp; !ld_pend;
+wire bank_free   = (bank_hold[bank_next] == 0) &amp;&amp;
+    !((fd_busy || fp_v) &amp;&amp; (fd_busy ? fd_sel : fp_sel) == bank_next);
+wire do_commit   = <b>ld_pend &amp;&amp; bank_free</b>;
+
+wire can_issue =
+  (op == LOAD_W) ? (!ld_busy &amp;&amp; !ld_rv &amp;&amp; !ld_pend) :
+  (op == MATMUL) ? (loader_idle &amp;&amp; !fd_busy &amp;&amp; !act_busy) :
+  (op == ACT)    ? (fd_idle &amp;&amp; drain == 0 &amp;&amp; !act_busy) :
+  (op == HALT)   ? (全部空闲) : 1'b1;</pre>
+      <p class="mute" style="font-size:14px">（为便于阅读，操作码写成了名字，HALT 条件做了缩写。）bank_hold 在最后一个用到某组权重的激活值送入后保持 2N+1 个周期，保证它走出阵列右下角之前不会被覆盖。</p>
+    </div>
+  </div>
+
+  <div class="unit">
+    <div>
+      <h2>3. 累加器</h2>
+      <p><span class="tag">照做</span>论文在矩阵单元下方放了 4096 个 256 元素的 32 位累加器。论文的解释：大约要每字节权重做 1350 次运算才能吃满峰值，取整到 2048，再翻倍做双缓冲，就是 4096。</p>
+      <p>这里每列一块独立的 512×32 位存储。因为阵列第 j 列的结果比第 0 列晚 j 个周期出来，地址和“写入还是累加”的控制信号走一条同样错开的延迟线（rtl/tpu.v:125–141），这样每一列自己对齐，不需要额外的整理电路。</p>
+      <p><span class="tag diff">不同</span>论文没有讲累加器读-改-写的冒险。这里存储是同步读（为了能用 FPGA 的块存储），读和写差一个周期，所以加了一条旁路：上一周期刚写的行如果马上又要读，直接拿正在写的值。</p>
+    </div>
+    <div>
+      <p class="file">rtl/accum.v:26–34</p>
+<pre>wire [31:0] wdat = (s1_acc ? rd : 32'd0) + s1_p;
+wire [AW-1:0] ra = rd_en ? rd_addr : a_in;
+always @(posedge clk) begin
+    rd   &lt;= <b>(s1_v &amp;&amp; s1_a == ra) ? wdat : mem[ra]</b>;  // 旁路
+    s1_v &lt;= mm_valid[j];
+    s1_a &lt;= a_in;
+    s1_acc &lt;= mm_accum[j];
+    s1_p &lt;= p_bot[j*32 +: 32];
+    if (s1_v) mem[s1_a] &lt;= wdat;     // 第二级写回
+end</pre>
+      <p class="file">rtl/tpu.v:138–140：第 j 列从延迟线的第 N−1+j 级取控制信号</p>
+<pre>assign mm_valid[g] = tok[N-1+g][TW-1];
+assign mm_addr[g*AW +: AW] = tok[N-1+g][AW-1:0];</pre>
+    </div>
+  </div>
+
+  <div class="unit">
+    <div>
+      <h2>4. 激活单元</h2>
+      <p><span class="tag diff">不同</span>论文的激活流水线做非线性函数（ReLU、sigmoid 等）和池化。这里做的是整数推理必需的重新量化：加偏置、乘一个 31 位定点乘数、带舍入右移、可选 ReLU、截断到 int8，每列各有自己的乘数和移位量。做法和 TFLite/gemmlowp 相同（Jacob et al., CVPR 2018）。</p>
+      <p>舍入右移的写法是：先右移 sh−1 位，加 1，再右移 1 位，结果和“加 2<sup>sh−1</sup> 再右移”完全相同，但中间值一直不超过 64 位。黄金模型（golden/golden.py:25）用 Python 任意精度整数算同一个公式，两边逐位比对。</p>
+      <p><span class="tag no">没做</span>池化、sigmoid/tanh。这个 GPT 只需要 ReLU。</p>
+    </div>
+    <div>
+      <p class="file">rtl/act.v:73–79</p>
+<pre>function [63:0] rshift_round(input [63:0] p, input [5:0] sh);
+    reg signed [63:0] q;
+    begin
+        q = $signed(p) &gt;&gt;&gt; (sh - 6'd1);
+        rshift_round = <b>(q + 64'sd1) &gt;&gt;&gt; 1</b>;
+    end
+endfunction</pre>
+      <p class="file">rtl/act.v:58–69：四级流水：读累加器 → 加偏置（33 位）→ 乘法（64 位）→ 移位、ReLU、截断 → 写统一缓冲区</p>
+    </div>
+  </div>
+
+  <div class="unit">
+    <div>
+      <h2>5. 指令和主机</h2>
+      <p><span class="tag">照做</span>论文的 TPU 是挂在 PCIe 上的协处理器，指令由主机送进来，不自己取指。指令是 CISC 风格，大约十几条，关键的五条是 <code>Read_Host_Memory</code>、<code>Read_Weights</code>、<code>MatrixMultiply/Convolve</code>、<code>Activate</code>、<code>Write_Host_Memory</code>，平均每条 10–20 个周期，用 4 级流水线让不同指令重叠。</p>
+      <p>这里有 <code>LOAD_W</code>、<code>MATMUL</code>、<code>ACT</code>、<code>HALT</code> 四条，控制器每周期最多发射一条，装载、送数、激活三个部件并行。</p>
+      <p><span class="tag diff">不同</span>粒度差很多。论文一条 <code>MatrixMultiply</code> 处理 B×256 的输入乘 256×256 权重，跑 B 个周期；这里一条 <code>MATMUL</code> 只对一块 16×16 权重。生成一个字符要 2 万多块权重，就是 4 万多条指令，指令存储放不下，每个字符都要从主机重发，一共 330 KB。这是现在上板最大的问题（见<a href="reality.html">有多快</a>）。</p>
+      <p><span class="tag diff">不同</span><code>Read_Host_Memory</code>/<code>Write_Host_Memory</code> 没有做成指令，主机在芯片空闲时直接通过总线读写统一缓冲区和累加器（sim/device.py）。</p>
+    </div>
+    <div>
+      <p class="file">compiler/gemm.py:56–66：一个线性层被拆成“装一块权重、算一块”的循环</p>
+<pre>for p0 in range(0, len(nbs), per_pass):
+    blocks = nbs[p0:p0 + per_pass]
+    for i, nb in enumerate(blocks):
+        for kb in range(KBu):
+            cur.append(<b>isa.load_w</b>(w_base + (nb*KB + kb)*N))
+            cur.append(<b>isa.matmul</b>(ub_a + kb*M, M, i*M, kb &gt; 0))
+    if out_int8 is not None:
+        for i, nb in enumerate(blocks):
+            cur.append(<b>isa.act</b>(i*M, M, ub_out + nb*M, pram_base + nb, relu))</pre>
+      <p class="file">compiler/isa.py：64 位指令 op[63:60] flags[59:56] f1[55:36] f2[35:24] f3[23:12] f4[11:0]</p>
+    </div>
+  </div>
+
+  <div class="unit">
+    <div>
+      <h2>6. 软件和工作负载</h2>
+      <p><span class="tag">照做</span>论文的软件栈在第一次运行模型时编译、缓存程序，并把权重写进权重存储。这里 sim/runtime.py 做同样的事：权重一次性上传，线性层的程序按形状缓存。</p>
+      <p><span class="tag">照做</span>论文最重要的结论：六个线上应用里，多层感知机和 LSTM 受内存带宽限制，卷积网络才受算力限制；论文也提到，把内存换成带宽更高的 GDDR5，比加大阵列更有用。这里逐字生成就是这种情况，批量预填充则对应卷积网络那一类（实测见<a href="reality.html">有多快</a>的屋顶线图）。</p>
+      <p><span class="tag diff">不同</span>论文强调延迟限制了批大小（线上服务有响应时间要求）。这里的演示一次只生成一条文字，批大小就是 1。</p>
+    </div>
+    <div>
+      <p class="file">models/gpt.py:125–163：一层 Transformer 在 TPU 上的数据流</p>
+<pre>qkv = rt.gemm(rt.put(x_q), Wqkv, Qqkv)    # 片上重新量化成 int8
+rt.update_weight(K[h], ..., k.T)          # KV 缓存写进权重存储
+sc  = rt.gemm(rt.put(q_h), K[h])          # q·Kᵀ：K 当作权重
+a   = softmax(sc)                         # 主机
+pv  = rt.gemm(rt.put(a_q), V[h])          # p·V
+acc = rt.gemm(rt.put(o_q), Wproj)         # 主机加残差
+hid = rt.gemm(rt.put(h_q), W1, Q1, relu=True)  # ReLU+量化在片上
+acc = rt.gemm(<b>hid</b>, W2)                    # 隐层不离开芯片</pre>
+      <p class="mute" style="font-size:14px">（摘要，省略了缩放和循环。）</p>
+    </div>
+  </div>
+  <div class="unit" style="display:block">
+    <h2>参考文献</h2>
+    <h3 style="margin-top:18px">本项目实现的对象：TPU v1</h3>
+    <ol class="refs">
+      <li><a href="https://arxiv.org/abs/1704.04760">N. P. Jouppi, C. Young, N. Patil, D. Patterson, et al. “In-Datacenter Performance Analysis of a Tensor Processing Unit.” ISCA 2017, pp. 1–12.</a><br><span class="mute">整个架构的蓝本：矩阵单元、权重 FIFO、统一缓冲区、累加器、激活流水线、CISC 指令、屋顶线分析。docs/paper.html 逐模块对照的就是这篇。</span></li>
+    </ol>
+    <h3 style="margin-top:18px">脉动阵列和数据流</h3>
+    <ol class="refs">
+      <li><a href="https://doi.org/10.1109/MC.1982.1653825">H. T. Kung. “Why Systolic Architectures?” IEEE Computer 15(1), pp. 37–46, 1982.</a><br><span class="mute">脉动阵列的原始思路：数据在相邻单元间有节奏地流动，一次读取多次使用。</span></li>
+      <li><a href="https://doi.org/10.1109/ISCA.2016.40">Y.-H. Chen, J. Emer, V. Sze. “Eyeriss: A Spatial Architecture for Energy-Efficient Dataflow for Convolutional Neural Networks.” ISCA 2016.</a><br><span class="mute">“权重驻留（weight stationary）”等数据流分类的出处。</span></li>
+      <li><a href="https://arxiv.org/abs/1703.09039">V. Sze, Y.-H. Chen, T.-J. Yang, J. Emer. “Efficient Processing of Deep Neural Networks: A Tutorial and Survey.” Proceedings of the IEEE 105(12), pp. 2295–2329, 2017；同名教材，Morgan &amp; Claypool, 2020。</a><br><span class="mute">神经网络加速器的系统教材。</span></li>
+    </ol>
+    <h3 style="margin-top:18px">量化和性能分析</h3>
+    <ol class="refs">
+      <li><a href="https://arxiv.org/abs/1712.05877">B. Jacob, S. Kligys, B. Chen, M. Zhu, M. Tang, A. Howard, H. Adam, D. Kalenichenko. “Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference.” CVPR 2018.</a><br><span class="mute">int8 对称量化和“定点乘数 + 舍入右移”的重新量化方法，golden/golden.py 和 rtl/act.v 照此实现。</span></li>
+      <li><a href="https://doi.org/10.1145/1498765.1498785">S. Williams, A. Waterman, D. Patterson. “Roofline: An Insightful Visual Performance Model for Multicore Architectures.” Communications of the ACM 52(4), pp. 65–76, 2009.</a><br><span class="mute">屋顶线模型，docs/reality.html 的屋顶线图用的就是它（TPU v1 论文也用它分析）。</span></li>
+    </ol>
+    <h3 style="margin-top:18px">跑的模型</h3>
+    <ol class="refs">
+      <li><a href="https://arxiv.org/abs/1706.03762">A. Vaswani et al. “Attention Is All You Need.” NeurIPS 2017.</a><br><span class="mute">Transformer 结构。</span></li>
+      <li><a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf">A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever. “Language Models are Unsupervised Multitask Learners.” OpenAI, 2019.</a><br><span class="mute">GPT-2，本项目的 GPT 是它的极小字符级版本；规划 R6 的目标模型。</span></li>
+      <li><a href="https://github.com/karpathy/nanoGPT">A. Karpathy. char-rnn（Tiny Shakespeare 数据集）与 nanoGPT。</a><br><span class="mute">训练数据来源；nanoGPT 在同一数据上的验证集 loss（约 1.47）作为对照。</span></li>
+    </ol>
+    <h3 style="margin-top:18px">范围之外：TPU 后来怎么支持训练</h3>
+    <ol class="refs">
+      <li><a href="https://doi.org/10.1145/3360307">N. P. Jouppi, D. H. Yoon, G. Kurian, S. Li, N. Patil, J. Laudon, C. Young, D. Patterson. “A Domain-Specific Supercomputer for Training Deep Neural Networks.” Communications of the ACM 63(7), pp. 67–78, 2020.</a><br><span class="mute">TPU v2/v3：bfloat16 矩阵单元、高带宽内存、向量单元，训练能力从这一代开始。</span></li>
+      <li><a href="https://doi.org/10.1109/MM.2021.3058217">T. Norrie, N. Patil, D. H. Yoon, G. Kurian, S. Li, J. Laudon, C. Young, N. Jouppi, D. Patterson. “The Design Process for Google&#x27;s Training Chips: TPUv2 and TPUv3.” IEEE Micro 41(2), 2021.</a><br><span class="mute">从推理芯片改成训练芯片时改了什么。</span></li>
+      <li><a href="https://arxiv.org/abs/1905.12322">D. Kalamkar et al. “A Study of BFLOAT16 for Deep Learning Training.” arXiv:1905.12322, 2019.</a><br><span class="mute">为什么训练用 bfloat16 而不是 int8。</span></li>
+      <li><a href="https://doi.org/10.1109/ISCA52012.2021.00010">N. P. Jouppi et al. “Ten Lessons From Three Generations Shaped Google&#x27;s TPUv4i.” ISCA 2021.</a><br><span class="mute">三代 TPU 的经验总结，可以对照本项目的“残酷”结论读。</span></li>
+    </ol>
+    <h3 style="margin-top:18px">开源参考实现</h3>
+    <ol class="refs">
+      <li><a href="https://arxiv.org/abs/1911.09925">H. Genc et al. “Gemmini: Enabling Systematic Deep-Learning Architecture Evaluation via Full-Stack Integration.” DAC 2021.</a><br><span class="mute">Berkeley 的脉动阵列生成器，结构和本项目最接近的开源实现。</span></li>
+      <li><a href="https://nvdla.org/">NVIDIA Deep Learning Accelerator（NVDLA）。</a><br><span class="mute">NVIDIA 开源的推理加速器。</span></li>
+      <li><a href="https://www.veripool.org/verilator/">Verilator。</a><br><span class="mute">本项目的 RTL 仿真器。</span></li>
+    </ol>
+  </div>
+</div></section>
+</body>
+</html>

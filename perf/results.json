@@ -1,0 +1,48 @@
+{
+ "mhz": 150,
+ "ddr_bytes_per_cycle": 10.666666666666666,
+ "results": [
+  {
+   "N": 8,
+   "macs_per_cycle": 64,
+   "prefill_cycles": 10503780,
+   "prefill_util": 0.9733520694454758,
+   "decode_cycles": 981336.0,
+   "decode_util": 0.08207178784840259,
+   "decode_tok_s": 152.852845508572,
+   "prefill_tok_s": 1827.913379754717,
+   "model_decode": 887736,
+   "model_prefill": 10262232,
+   "model_decode_ddr": 887736,
+   "model_prefill_ddr": 10262232
+  },
+  {
+   "N": 16,
+   "macs_per_cycle": 256,
+   "prefill_cycles": 2681660,
+   "prefill_util": 0.9531294049208326,
+   "decode_cycles": 413096.0,
+   "decode_util": 0.04874169684528536,
+   "decode_tok_s": 363.11172221469104,
+   "prefill_tok_s": 7159.744337462616,
+   "model_decode": 387480,
+   "model_prefill": 2569064,
+   "model_decode_ddr": 549400.0,
+   "model_prefill_ddr": 2569064
+  },
+  {
+   "N": 32,
+   "macs_per_cycle": 1024,
+   "prefill_cycles": 704136,
+   "prefill_util": 0.9074841365872502,
+   "decode_cycles": 191976.0,
+   "decode_util": 0.026220725507355085,
+   "decode_tok_s": 781.3476684585573,
+   "prefill_tok_s": 27267.45969528614,
+   "model_decode": 184176,
+   "model_prefill": 647304,
+   "model_decode_ddr": 511344.0,
+   "model_prefill_ddr": 647304
+  }
+ ]
+}

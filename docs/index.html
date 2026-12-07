@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>迷你 TPU</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;800&family=Red+Hat+Text:wght@400;600&family=Red+Hat+Mono&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a chip bring-up report
+   IDEA a datasheet: the die (the array) drawn large, then measured characteristics
+   PICTURE the 16x16 systolic array running: activation wavefront, partial sums flowing down
+   COLOUR navy ground in both themes, cyan for activations, yellow for the accent, red for limits
+   TYPE Red Hat Display 800 + Red Hat Text, Red Hat Mono for code
+   LAYOUT laptop: title+figures left, array right; phone: title, array, figures */
+:root{color-scheme:dark;--bg:#0b1433;--panel:#111c45;--line:#26346b;--ink:#eef1ff;--mute:#a9b3dc;--cyan:#4fc1c6;--blue:#3b4fd8;--yel:#f7e463;--red:#e8452c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:"Red Hat Display",sans-serif;font-weight:800;letter-spacing:-.02em;line-height:1.08;margin:0 0 .5em}
+h1{font-size:clamp(32px,4.4vw,50px)}
+h2{font-size:clamp(24px,2.6vw,32px)}
+p{margin:0 0 1em;max-width:68ch}
+.mute{color:var(--mute)}
+code,pre{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:14px}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-x:auto;line-height:1.5}
+.top{display:grid;gap:clamp(20px,3vw,48px);grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:stretch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:18px 24px;margin:26px 0 0}
+.figs b{display:block;font:800 clamp(26px,3vw,36px)/1 "Red Hat Display",sans-serif;color:var(--yel);white-space:nowrap}
+.figs span{font-size:14px;color:var(--mute)}
+.fig{position:relative;min-height:420px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px "Red Hat Text",sans-serif;fill:var(--mute)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,48px)}
+.sample{background:#060c22;border:1px solid var(--line);border-radius:8px;padding:18px 20px;white-space:pre-wrap;font:15px/1.55 "Red Hat Mono",monospace;color:#dfe6ff}
+.sample i{color:var(--yel);font-style:normal}
+.rowbar{display:grid;grid-template-columns:4.5em minmax(0,1fr) 6.5em;align-items:center;gap:10px;margin:8px 0;font-size:14px}
+.rowbar .t{height:18px;background:#1a2658;border-radius:3px;position:relative}
+.rowbar .t i{position:absolute;inset:0 auto 0 0;background:var(--cyan);border-radius:3px}
+.rowbar .t i.cap{background:var(--red);height:6px;top:auto;bottom:-9px}
+.rowbar .v{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.key{font-size:14px;color:var(--mute);margin-top:16px}
+.key s{display:inline-block;width:14px;height:8px;border-radius:2px;margin:0 6px 0 14px;text-decoration:none;vertical-align:middle}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.ok{color:var(--cyan);font-weight:600}
+@media(max-width:860px){.top,.cols{grid-template-columns:minmax(0,1fr)}.fig{min-height:340px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap top">
+  <div>
+    <h1>16×16 的 TPU 跑通了一个 480 万参数的 GPT，逐位精确</h1>
+    <p style="display:flex;flex-wrap:wrap;gap:6px 20px"><a href="reality.html" style="color:var(--cyan)">有多快（和 Mac 实测对比）</a><a href="paper.html" style="color:var(--cyan)">代码对照论文</a><a href="roadmap.html" style="color:var(--cyan)">改进规划</a></p>
+    <p>参照 Google TPU v1 的结构用 Verilog 写的 int8 脉动阵列，在 Verilator 里仿真。字符级 GPT 的每一次矩阵乘法（QKV、注意力、投影、FFN、输出层）都在这块“芯片”上算，生成的文字和 numpy 黄金模型逐字一致。</p>
+    <div class="figs">
+      <div><b>256</b><span>个 int8 乘加单元，16×16</span></div>
+      <div><b>96%</b><span>大矩阵乘法的阵列利用率</span></div>
+      <div><b>~350</b><span>tokens/s 生成速度（按 150 MHz 推算）</span></div>
+      <div><b>0</b><span>处和黄金模型不一致（4 种阵列尺寸）</span></div>
+    </div>
+  </div>
+  <div class="fig" id="arr" role="img" aria-label="16×16 脉动阵列运行示意：激活值从左侧斜着进入、向右流动，部分和向下流进累加器"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+  <div>
+    <h2>它写出来的东西</h2>
+    <p class="mute">提示词是 “ROMEO:”，随机种子 3，温度 0.8。下面每一个字符都是 RTL 仿真算出来的；用黄金模型跑同样的设置，结果一字不差。</p>
+    <div class="sample"><i>ROMEO:</i>
+A sickness of sweet Isabel, I have not done:
+Therefore, if ever were my state and myself,
+Then let it made me so, cannot strike it.
+
+CAMILLO:
+I will be bries to seek a lip of men
+That rubbish which should not say we to me,
+So shall I be tenderly to the earth
+Of my lord, to relish me and my rage.
+
+LEONTES:
+Hark you?</div>
+  </div>
+  <div>
+    <h2>模型</h2>
+    <div class="scroll"><table>
+      <tr><th>结构</th><td>6 层，d=256，4 个头，上下文 256，FFN 1024（ReLU）</td></tr>
+      <tr><th>训练</th><td>Tiny Shakespeare（公有领域文本），5000 步，Apple GPU 上约 17 分钟</td></tr>
+      <tr><th>量化</th><td>训练后量化：权重 int8、按输出列定比例；激活 int8、按张量做静态校准</td></tr>
+      <tr><th>质量损失</th><td class="n">验证集 loss 1.523 → 1.530（+0.007），下一个字符预测 96% 一致</td></tr>
+      <tr><th>TPU 上的</th><td>全部矩阵乘法，包括 q·Kᵀ 和 p·V（KV 缓存放在权重 DRAM 里）；FFN 隐层的 ReLU 和重新量化在激活单元里完成，中间结果不离开芯片</td></tr>
+      <tr><th>主机上的</th><td>词嵌入、LayerNorm、softmax、残差相加、采样</td></tr>
+    </table></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+  <div>
+    <h2>批量预填充靠算力，逐字生成靠带宽</h2>
+    <p class="mute">同一套 RTL 编译成 8×8、16×16、32×32 三种尺寸，在 Verilator 里实测，按 150 MHz 换算。预填充一次处理 128 个 token，阵列利用率 91–97%；逐字生成时每块权重只用一次，速度由搬运权重决定。</p>
+    <div id="pre"></div>
+    <div id="dec" style="margin-top:22px"></div>
+    <div class="key"><s style="background:var(--cyan);margin-left:0"></s>实测（权重通道每周期 N 字节）<s style="background:var(--red)"></s>板载 DDR3 约 1.6 GB/s 时的模型估计</div>
+  </div>
+  <div>
+    <h2>为什么选 16×16</h2>
+    <p>板载 DDR3 带宽约 1.6 GB/s 时，逐字生成从 16×16 换到 32×32 只快 7%（273 → 293 tokens/s），乘加单元却要多 4 倍。Artix-7 100T 只有 240 个 DSP，32×32 需要的 1024 个乘法器根本放不下。预填充和卷积这类大批量计算才吃得到更大的阵列。</p>
+    <p>这和 TPU v1 论文里的结论一致：多层感知机和 LSTM 受内存带宽限制，峰值算力用不满。性能模型对三种尺寸的估计和 RTL 实测相差不到 10%。</p>
+    <div class="scroll"><table>
+      <tr><th>阵列</th><th>乘加/周期</th><th>预填充利用率</th><th>生成利用率</th><th>每 token 周期</th></tr>
+      <tr><td>8×8</td><td class="n">64</td><td class="n">97.3%</td><td class="n">8.2%</td><td class="n">981k</td></tr>
+      <tr><td>16×16</td><td class="n">256</td><td class="n">95.3%</td><td class="n">4.9%</td><td class="n">413k</td></tr>
+      <tr><td>32×32</td><td class="n">1024</td><td class="n">90.7%</td><td class="n">2.6%</td><td class="n">192k</td></tr>
+    </table></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+  <div>
+    <h2>数据通路</h2>
+    <p><b>处理单元</b>：每格有两组权重寄存器（双缓冲）和一条纵向的权重移位链。激活值带着 1 位“用哪组权重”的标记向右走，部分和向下走：<code>p_out = p_in + a × w[sel]</code>。下一块权重从顶部移入（16 个周期），等旧的那组没有激活值在用了，再一个周期整体切换。</p>
+    <p><b>累加器</b>：16 列各自独立的 512×int32 存储。阵列底部第 j 列的结果晚 j 个周期出来，所以地址和“是否累加”这些控制信号走一条同样错开的延迟线，读-改-写之间有旁路，连续两行写同一个地址也算对。</p>
+    <p><b>激活单元</b>：<code>clamp(relu((acc + bias) × M + 2^(s−1)) >> s)</code>，每列有自己的 M 和 s，四级流水，结果直接写回统一缓冲区，下一层可以接着用。</p>
+    <p><b>控制器</b>：按顺序发射指令，每周期最多一条；权重装载、送数、激活三个部件并行工作，由计分板处理冲突。</p>
+  </div>
+  <div>
+    <h2>指令集</h2>
+    <div class="scroll"><table>
+      <tr><th>指令</th><th>字段</th><th>作用</th></tr>
+      <tr><td><code>LOAD_W</code></td><td>dram</td><td>16 个周期把一块 16×16 权重移入阵列，再切换到空闲的那组</td></tr>
+      <tr><td><code>MATMUL</code></td><td>ub, rows, acc, +=</td><td>统一缓冲区每周期送一行进阵列，结果写入或累加到累加器</td></tr>
+      <tr><td><code>ACT</code></td><td>acc, rows, ub, pram, relu</td><td>重新量化成 int8，写回统一缓冲区</td></tr>
+      <tr><td><code>HALT</code></td><td></td><td>等所有部件排空后停机</td></tr>
+    </table></div>
+    <h2 style="margin-top:28px">验证</h2>
+    <div class="scroll"><table>
+      <tr><td>随机 GEMM，含 −128/127 极值、各种奇数尺寸，4×4 / 8×8 / 16×16 / 32×32</td><td class="ok">0 处不一致</td></tr>
+      <tr><td>故意埋进 RTL 的两个 bug（选错权重组、漏掉符号扩展）</td><td class="ok">都被抓出</td></tr>
+      <tr><td>GPT 生成 300 字符，跨过一次上下文重置，每次矩阵乘法都和黄金模型比对</td><td class="ok">完全一致</td></tr>
+    </table></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>自己跑一下</h2>
+<pre>./build.sh 16                      # Verilator 编译出 build/N16/libtpu.dylib
+uv run demo.py                     # 实时写莎士比亚，底部状态栏显示周期数和利用率
+uv run demo.py -p "JULIET:" -n 1000 -s 5
+uv run demo.py --check             # 每次矩阵乘法都和黄金模型比对（慢一些）
+uv run tests/test_gemm.py 16 300   # 随机矩阵乘法逐位测试
+uv run tests/test_gpt.py 300       # TPU 和黄金模型生成的文字必须一样
+uv run perf/compare.py             # 8×8 / 16×16 / 32×32 实测加模型估计</pre>
+  <p class="mute">文件：rtl/（pe、systolic、accum、act、tpu）、sim/（C 接口、Python 驱动和运行时）、compiler/（指令编码、分块）、golden/（黄金模型）、models/（训练、量化、推理）、perf/。</p>
+</div></section>
+
+<script>
+{
+const R = [{N:8,pre:1828,dec:153,cap:169},{N:16,pre:7160,dec:363,cap:273},{N:32,pre:27267,dec:781,cap:293}];
+const bars = (id, title, key, max, cap) => {
+  document.getElementById(id).innerHTML = `<div style="font-weight:600;margin-bottom:4px">${title}</div>` +
+    R.map(r => `<div class="rowbar"><span>${r.N}×${r.N}</span><span class="t"><i style="width:${(r[key]/max*100).toFixed(1)}%"></i>` +
+      (cap ? `<i class="cap" style="width:${(r.cap/max*100).toFixed(1)}%"></i>` : '') +
+      `</span><span class="v">${r[key].toLocaleString()}${cap ? ' / ' + r.cap : ''}</span></div>`).join('');
+};
+bars('pre', '预填充，tokens/s', 'pre', 27267, false);
+bars('dec', '逐字生成，tokens/s', 'dec', 781, true);
+
+const box = document.getElementById('arr');
+const N = 16, ROWS = 6;
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t = 11, W = 0, H = 0;
+const draw = () => {
+  W = box.clientWidth; H = box.clientHeight;
+  const L = 74, T = 46, B = 64, Rm = 18;
+  const c = Math.min((W - L - Rm) / N, (H - T - B) / N);
+  const gx = L + (W - L - Rm - c * N) / 2, gy = T;
+  let s = `<text x="${gx}" y="24" style="fill:var(--ink);font-weight:600">权重驻留的 16×16 脉动阵列</text>`;
+  s += `<text x="${gx + c * N}" y="24" text-anchor="end">周期 ${t}</text>`;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const m = t - i - j;                       // which activation row is at PE(i,j) this cycle
+    const on = m >= 0 && m < ROWS;
+    const col = on ? `color-mix(in srgb,var(--cyan) ${100 - m * 12}%,var(--blue))` : '#1a2658';
+    s += `<rect x="${gx + j * c + 1}" y="${gy + i * c + 1}" width="${c - 2}" height="${c - 2}" rx="2" fill="${col}"/>`;
+  }
+  for (let i = 0; i < N; i += 3) {
+    const y = gy + i * c + c / 2;
+    s += `<text x="${gx - 8}" y="${y + 4}" text-anchor="end">a${i}${i ? ' +' + i : ''}</text>`;
+  }
+  const ay = gy + N * c;
+  for (let j = 0; j < N; j++) {
+    const m = t - (N - 1) - j - 1;
+    if (m >= 0 && m < ROWS) s += `<rect x="${gx + j * c + 2}" y="${ay + 6}" width="${c - 4}" height="10" rx="2" fill="var(--yel)"/>`;
+  }
+  s += `<text x="${gx}" y="${ay + 36}">激活值从左边斜着进入（第 i 行晚 i 个周期），向右流动；</text>`;
+  s += `<text x="${gx}" y="${ay + 54}">部分和向下流，黄色是落进累加器的结果</text>`;
+  box.innerHTML = `<svg>${s}</svg>`;
+};
+const ro = new ResizeObserver(draw); ro.observe(box);
+if (!still) setInterval(() => { t = (t + 1) % (2 * N + ROWS + 6); draw(); }, 260);
+}
+</script>
+</body>
+</html>

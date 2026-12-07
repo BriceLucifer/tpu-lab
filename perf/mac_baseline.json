@@ -1,0 +1,55 @@
+{
+ "chip": "Apple M4 Pro",
+ "torch": "2.15.0",
+ "threads": 10,
+ "rows": [
+  {
+   "device": "cpu",
+   "mode": "decode",
+   "batch": 1,
+   "tok_s": 1639.6679488593054
+  },
+  {
+   "device": "cpu",
+   "mode": "decode",
+   "batch": 64,
+   "tok_s": 19137.642346295484
+  },
+  {
+   "device": "cpu",
+   "mode": "prefill",
+   "batch": 1,
+   "tok_s": 45685.189143029136
+  },
+  {
+   "device": "cpu",
+   "mode": "prefill",
+   "batch": 16,
+   "tok_s": 157089.57264648008
+  },
+  {
+   "device": "mps",
+   "mode": "decode",
+   "batch": 1,
+   "tok_s": 1555.4427859663244
+  },
+  {
+   "device": "mps",
+   "mode": "decode",
+   "batch": 64,
+   "tok_s": 34720.244344021754
+  },
+  {
+   "device": "mps",
+   "mode": "prefill",
+   "batch": 1,
+   "tok_s": 142499.63734600254
+  },
+  {
+   "device": "mps",
+   "mode": "prefill",
+   "batch": 16,
+   "tok_s": 358036.7439752364
+  }
+ ]
+}

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>迷你 TPU 改进规划</title>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@800&family=Red+Hat+Text:wght@400;600&family=Red+Hat+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <nav><a href="index.html">总览</a><a href="reality.html">有多快</a><a href="paper.html">对照论文</a><a href="roadmap.html" aria-current="page">改进规划</a></nav>
+  <h1 style="margin-top:18px">下一步先砍主机通信，再提利用率，最后才是上板和更大的模型</h1>
+  <p>顺序按实测瓶颈排：现在每个字符要和主机来回传 403 KB，上板后通信比计算慢几十倍，改阵列没有意义。每一步都保留原来的规矩：硬件输出和黄金模型逐位一致，做到检查点就停下汇报。</p>
+  <div class="scroll" style="margin:20px 0 8px"><table>
+    <tr><th>阶段</th><th>解决什么</th><th>检查点上的目标</th></tr>
+    <tr><td>R1 主机通信瘦身</td><td>每字符 403 KB，其中 330 KB 是重发的指令</td><td class="n">≤ 50 KB/字符</td></tr>
+    <tr><td>R2 批量和流水</td><td>逐字生成时阵列 95% 在等</td><td class="n">64 路并发 ≈ 2,600 字符/秒</td></tr>
+    <tr><td>R3 int4 权重</td><td>权重搬运量</td><td class="n">生成周期减半，loss 增加 &lt; 0.05</td></tr>
+    <tr><td>R4 片上 LayerNorm/softmax</td><td>每层的主机往返</td><td class="n">每字符只传 1 个字符进、65 个 logit 出</td></tr>
+    <tr><td>R5 上 FPGA</td><td>仿真里的数字都是推算</td><td class="n">板上输出和仿真逐位一致</td></tr>
+    <tr><td>R6 GPT-2 small</td><td>模型太小</td><td class="n">13–15 字符/秒（推算）</td></tr>
+    <tr><td>R7 补 MNIST CNN</td><td>原计划阶段 3</td><td class="n">准确率和 int8 Python 版相同</td></tr>
+  </table></div>
+  <p class="mute" style="font-size:14px">不打算做：把阵列加大到 32×32。实测在 DDR3 带宽下逐字生成只快 7%，而 Artix-7 100T 只有 240 个 DSP。</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="phase now">
+    <h3>R1 主机通信瘦身（下一步）</h3>
+    <p>现在一个线性层被拆成成千上万条“装一块、算一块”的指令，指令存储（16K 条）装不下全模型的程序，每个字符都要重发。论文的做法是一条 <code>MatrixMultiply</code> 处理整批数据；这里照这个方向改。</p>
+    <ul>
+      <li>新增 <code>GEMM ub, M, dram, KB, NB, acc, pram, flags</code>：控制器里加地址生成器，硬件自己循环 kb、nb，自己发 LOAD_W/MATMUL/ACT。生成一个字符的指令从约 4 万条降到约 120 条。指令字段要从 64 位扩到 128 位（rtl/tpu.v 的取指和 compiler/isa.py）。</li>
+      <li>新增把 UB 里的 k、v 直接写进权重存储的指令，省掉 KV 缓存的 26 KB 主机写入。</li>
+      <li>旧的四条指令保留，新指令先在仿真里和旧程序比对：同一个 GEMM 两种写法，累加器结果逐位一致。</li>
+    </ul>
+    <p class="check">检查点：每字符主机流量 ≤ 50 KB（现在 403 KB）；按 USB 2.0 推算从 62 升到约 190 字符/秒；GPT 生成结果和黄金模型一致。</p>
+  </div>
+
+  <div class="phase">
+    <h3>R2 批量和流水</h3>
+    <ul>
+      <li>多条文字一起生成：线性层的 M 变成并发数。屋顶线实测，M 从 1 到 4 周期数不变，到 32 才吃满。注意力仍然每条单独算（各有各的 KV 缓存），64 路时会变成主要开销。</li>
+      <li>权重预取加深到 2 块，把每块 20.4 个周期压到 17 以内（装载本身 16 个）。</li>
+      <li>累加器分成两半交替使用，让激活单元读一半时矩阵单元写另一半，去掉每次 ACT 前的排空等待。</li>
+    </ul>
+    <p class="check">检查点：64 路并发实测和估算（约 2,600 字符/秒）相差 10% 以内；单路每块 ≤ 17 个周期。</p>
+  </div>
+
+  <div class="phase">
+    <h3>R3 int4 权重</h3>
+    <ul>
+      <li>每字节放两个 4 位权重，按组定比例（例如每 32 个一组）。PE 不变，装载器把一行 16 字节拆成两块 16×16 的 4 位权重再扩成 8 位。</li>
+      <li>黄金模型先定义 int4 的取整和比例规则，再量化模型，验证集 loss 和 int8 比较。</li>
+    </ul>
+    <p class="check">检查点：loss 增加 &lt; 0.05；逐字生成周期约减半；逐位一致。</p>
+  </div>
+
+  <div class="phase">
+    <h3>R4 片上 LayerNorm 和 softmax</h3>
+    <ul>
+      <li>softmax：减最大值后查表求指数（定点），累加，再用一次定点除法归一化，输出直接是 int8 概率。</li>
+      <li>LayerNorm：一行求均值和方差（定点），用查表加牛顿迭代求 1/√x。</li>
+      <li>残差相加改成定点，放在激活单元后面。规则先写进黄金模型，主机版和硬件版逐位一致。</li>
+    </ul>
+    <p class="check">检查点：一个字符的整个前向不需要主机插手；生成质量（验证集 loss）和现在相比增加 &lt; 0.05。</p>
+  </div>
+
+  <div class="phase">
+    <h3>R5 上 FPGA（原计划阶段 5）</h3>
+    <ul>
+      <li>综合：Lattice 芯片用 Yosys + nextpnr，Xilinx 用 Vivado。先看 DSP、BRAM、LUT 用量和最高频率；256 个乘法器超过 Artix-7 100T 的 240 个 DSP，要把两个 int8 乘法塞进一个 DSP48，或者一部分用 LUT 实现。</li>
+      <li>时序：阵列到累加器、激活单元的 64 位乘法可能需要加流水线寄存器。</li>
+      <li>权重存储接板载 DDR3（Xilinx MIG），主机接口用 USB（FT232H/FT601 一类），不用 UART。</li>
+    </ul>
+    <p class="check">检查点：板上生成的文字和仿真一致；实测字符/秒和推算对照，差距要能解释。</p>
+  </div>
+
+  <div class="phase">
+    <h3>R6 GPT-2 small</h3>
+    <ul>
+      <li>124M 参数，int8 共 124 MB，必须放在 DDR3；输出层（768×50257）占 31% 的权重。</li>
+      <li>GELU 先放主机，或用查表做在激活单元里；分词器在主机。</li>
+    </ul>
+    <p class="check">检查点：生成的 token 和 Python int8 参考一致；推算 13–15 字符/秒，实测对照。</p>
+  </div>
+
+  <div class="phase">
+    <h3>R7 补 MNIST CNN（原计划阶段 3）</h3>
+    <ul>
+      <li>激活单元加 2×2 最大池化；卷积先在主机做 im2col 展开。</li>
+      <li>先确认 MNIST 的获取渠道和使用条款。</li>
+    </ul>
+    <p class="check">检查点：每层输出逐位一致；测试集准确率和 int8 Python 版完全相同；报告每张图的周期数。</p>
+  </div>
+</div></section>
+</body>
+</html>
