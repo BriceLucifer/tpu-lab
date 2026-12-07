@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="zh" data-lang="both">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>制作记 · The making of — 迷你 TPU / Mini TPU</title>
+<meta name="description" content="迷你 TPU 的制作记：时间线、从 TPU v1 论文学到的、每个设计为什么这样选、踩过的所有坑。The making of the mini TPU: timeline, lessons from the TPU v1 paper, design reasons, and every pitfall.">
+<meta property="og:title" content="制作记 · The making of the mini TPU">
+<meta property="og:description" content="一天做出一颗能写莎士比亚的 int8 脉动阵列，以及一路上的弯路。An int8 systolic array that writes Shakespeare, built in a day, and every wrong turn on the way.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@800&family=Red+Hat+Text:wght@400;600&family=Red+Hat+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="lang.js"></script>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <nav><a href="index.html"><span class="zh">总览</span><span class="en">Overview</span></a><a href="reality.html"><span class="zh">有多快</span><span class="en">How fast</span></a><a href="paper.html"><span class="zh">对照论文</span><span class="en">vs. the paper</span></a><a href="story.html" aria-current="page"><span class="zh">制作记</span><span class="en">Making of</span></a><a href="roadmap.html"><span class="zh">改进规划</span><span class="en">Roadmap</span></a></nav>
+  <h1 style="margin-top:18px"><span class="zh">制作记：一天做出一颗能写莎士比亚的 TPU，以及一路上的弯路</span><span class="en">The making of: a TPU that writes Shakespeare, built in a day, and every wrong turn on the way</span></h1>
+  <div class="pair lede">
+    <div class="zh"><p>这一页把整个过程摊开讲：什么时候做了什么、从 TPU v1 论文里学到了什么、每个设计为什么这样选、哪里出过错又怎么修的。别的页面讲结果，这一页讲过程，包括不好看的部分。</p></div>
+    <div class="en" lang="en"><p>This page lays the whole process out: what happened when, what the TPU v1 paper taught, why each design choice was made, and what broke and how it was fixed. The other pages show results; this one shows the process, including the parts that don't look good.</p></div>
+  </div>
+  <div class="facts">
+    <div><b>1</b><span class="zh">天：2026-12-05，从一份计划到逐位一致的 GPT</span><span class="en">day: 2026-12-05, from a written plan to a bit-exact GPT</span></div>
+    <div><b>533</b><span class="zh">行 Verilog，5 个模块</span><span class="en">lines of Verilog in 5 modules</span></div>
+    <div><b>1,436</b><span class="zh">行 Python 和 C++：驱动、编译器、模型、测试、测量</span><span class="en">lines of Python and C++: driver, compiler, model, tests, measurements</span></div>
+    <div><b>17</b><span class="zh">个坑，下面逐个写了原因和修法</span><span class="en">pitfalls, each with its cause and fix below</span></div>
+    <div><b>0</b><span class="zh">处和黄金模型不一致</span><span class="en">mismatches against the golden model</span></div>
+  </div>
+  <div class="toc">
+    <a href="#timeline"><span class="zh">时间线</span><span class="en">Timeline</span></a>
+    <a href="#paper"><span class="zh">从论文学到的</span><span class="en">What the paper taught</span></a>
+    <a href="#design"><span class="zh">为什么这样设计</span><span class="en">Why it's built this way</span></a>
+    <a href="#pitfalls"><span class="zh">踩过的坑</span><span class="en">What went wrong</span></a>
+    <a href="#limits"><span class="zh">还做不到的</span><span class="en">What it still can't do</span></a>
+  </div>
+</div></section>
+
+<!-- ============================================================ timeline -->
+<section class="band" style="padding-top:0" id="timeline"><div class="wrap sec">
+  <h2><span class="zh">时间线</span><span class="en">Timeline</span></h2>
+  <div class="pair">
+    <div class="zh"><p class="mute">时间是当地时间。黄点是里程碑，红点是出错的地方。</p></div>
+    <div class="en" lang="en"><p class="mute">Local time. Yellow dots are milestones, red dots are where something broke.</p></div>
+  </div>
+  <ol class="tl">
+    <li><time>12-05 16:44</time><div class="pair">
+      <div class="zh"><p>开工。原计划（PLAN.md）是先在仿真里跑 MNIST 手写数字 CNN，再跑迷你 Transformer。计划里的背景介绍被删掉，目标改成一句话：跑一个看得见效果的模型。</p></div>
+      <div class="en" lang="en"><p>Start. The original plan (PLAN.md) was an MNIST digit CNN in simulation first, then a mini Transformer. The background section was cut and the goal became one sentence: run a model whose output you can actually see.</p></div></div></li>
+    <li><time>16:49</time><div class="pair">
+      <div class="zh"><p>先写黄金模型 <code>golden/golden.py</code>，不写硬件：int8 乘法、int32 回绕、重新量化的舍入规则全部写死。之后硬件只有一个标准：和它逐位相同。</p></div>
+      <div class="en" lang="en"><p>The golden model <code>golden/golden.py</code> came first, before any hardware: int8 multiply, int32 wrap-around and the requantization rounding rule are all pinned down. From then on the hardware had one standard: match it bit for bit.</p></div></div></li>
+    <li><time>16:51</time><div class="pair">
+      <div class="zh"><p>RTL 自底向上：<code>pe.v</code> → <code>systolic.v</code> → <code>accum.v</code> → <code>act.v</code> → <code>tpu.v</code>，再写 C 接口、Python 驱动、分块编译器。</p></div>
+      <div class="en" lang="en"><p>RTL bottom-up: <code>pe.v</code> → <code>systolic.v</code> → <code>accum.v</code> → <code>act.v</code> → <code>tpu.v</code>, then the C wrapper, the Python driver and the tiling compiler.</p></div></div></li>
+    <li class="bad"><time>16:53</time><div class="pair">
+      <div class="zh"><p>第一次编译就链接失败：Verilator 的运行库要一个 <code>sc_time_stamp()</code> 函数。补一个空实现。</p></div>
+      <div class="en" lang="en"><p>The first build failed at link time: Verilator's runtime library wants a <code>sc_time_stamp()</code> function. Added an empty one.</p></div></div></li>
+    <li class="hot"><time>16:55</time><div class="pair">
+      <div class="zh"><p>4×4 随机测试第一次跑就 0 错误，大矩阵利用率 96%。太顺了反而可疑，于是故意往 PE 里埋两个 bug：一个永远用第 0 组权重，一个去掉乘积的符号扩展。两次测试都报错（50 个随机矩阵里 6 个不一致，大矩阵也不一致），恢复后重新全过。测试是真的在测。</p></div>
+      <div class="en" lang="en"><p>The 4×4 random test passed with zero errors on the first run, and the big GEMM hit 96% utilization. Too clean to trust, so two bugs were planted in the PE: one always uses weight bank 0, the other drops the sign extension of the product. Both were caught (6 of 50 random GEMMs mismatched, and the big GEMM failed too); after restoring, everything passed again. The test really tests.</p></div></div></li>
+    <li><time>16:56</time><div class="pair">
+      <div class="zh"><p>在 Mac 的 GPU 上开始训练字符级 GPT（5000 步，约 17 分钟），同时写量化和推理代码。</p></div>
+      <div class="en" lang="en"><p>Started training the character-level GPT on the Mac's GPU (5,000 steps, about 17 minutes) and wrote the quantizer and inference code meanwhile.</p></div></div></li>
+    <li><time>16:59</time><div class="pair">
+      <div class="zh"><p>仿真速度约每秒 290 万个周期，也就是每秒 5–6 个字符。试了 Verilator 多线程和 <code>-O3</code>，这么小的设计都没有提升，保持原样。</p></div>
+      <div class="en" lang="en"><p>Simulation runs at about 2.9 million cycles per second, i.e. 5–6 characters per second. Verilator threads and <code>-O3</code> gave nothing at this design size, so the plain build stayed.</p></div></div></li>
+    <li><time>17:02</time><div class="pair">
+      <div class="zh"><p>同一份 RTL 再编成 8×8 和 32×32，三种尺寸的随机测试都逐位一致。</p></div>
+      <div class="en" lang="en"><p>Built the same RTL as 8×8 and 32×32 as well; random tests are bit-exact at all three sizes.</p></div></div></li>
+    <li><time>17:03</time><div class="pair">
+      <div class="zh"><p>训练日志停在 1500 步好几分钟，像是卡死了。其实是同时在跑的 Verilator 编译占满了 CPU，训练被拖慢了。</p></div>
+      <div class="en" lang="en"><p>The training log sat at step 1,500 for minutes and looked hung. It wasn't: the Verilator builds were hogging the CPU and slowed training down.</p></div></div></li>
+    <li class="bad"><time>17:13</time><div class="pair">
+      <div class="zh"><p>训练完成。验证集 loss 最好是 1.47（第 3000 步），最后一步回升到 1.52：过拟合了，而保存的是最后一步。</p></div>
+      <div class="en" lang="en"><p>Training finished. Best validation loss was 1.47 (step 3,000); by the last step it had crept back to 1.52. It overfit, and the saved weights are from the last step.</p></div></div></li>
+    <li class="bad"><time>17:15</time><div class="pair">
+      <div class="zh"><p>用 8×8 跑整个模型时，参数存储、权重存储、指令存储接连放不下：容量是按“行数”写死的，而一行是 N 字节。改成按字节定容量，四种尺寸用同样大的存储，比较才公平。</p></div>
+      <div class="en" lang="en"><p>Running the whole model on 8×8 overflowed the parameter memory, then the weight memory, then the instruction memory: capacities were fixed in rows, and a row is N bytes. Memories are now sized in bytes, so all four sizes get the same capacity and the comparison is fair.</p></div></div></li>
+    <li><time>17:16</time><div class="pair">
+      <div class="zh"><p>4×4、8×8、16×16、32×32 四种尺寸全部逐位一致。</p></div>
+      <div class="en" lang="en"><p>All four sizes, 4×4, 8×8, 16×16 and 32×32, bit-exact.</p></div></div></li>
+    <li class="hot"><time>17:20</time><div class="pair">
+      <div class="zh"><p>GPT 在 TPU 上生成 300 个字符，中间跨过一次上下文重置，每一次矩阵乘法都和黄金模型比对，一字不差。</p></div>
+      <div class="en" lang="en"><p>The GPT generated 300 characters on the TPU, across one context-window reset, with every matrix multiply checked against the golden model. Identical, character for character.</p></div></div></li>
+    <li><time>17:21</time><div class="pair">
+      <div class="zh"><p>一个问题：“TPU 这么强么？”第一版总结里“每秒 350 个字符”这个数让人误会了。回头实测：同一个模型在 M4 Pro 的 CPU 上每秒 1,640 个字符，是它的 4.5 倍。</p></div>
+      <div class="en" lang="en"><p>A question: "is the TPU really that strong?" The "350 characters per second" in the first summary was misleading. Measured against the Mac: the same model on the M4 Pro's CPU does 1,640 characters per second, 4.5× faster.</p></div></div></li>
+    <li class="bad"><time>17:25</time><div class="pair">
+      <div class="zh"><p>最难看的数字：每生成一个字符，主机和芯片之间要传 403 KB，其中 330 KB 是重发的指令。按 3 Mbaud 串口算，每秒不到 1 个字符。写成了<a href="reality.html">有多快</a>这一页。</p></div>
+      <div class="en" lang="en"><p>The ugliest number: each character moves 403 KB between host and chip, and 330 KB of it is re-sent instructions. Over a 3 Mbaud serial port that is under one character per second. It became the <a href="reality.html">How fast</a> page.</p></div></div></li>
+    <li><time>22:06</time><div class="pair">
+      <div class="zh"><p>逐模块写<a href="paper.html">代码对照论文</a>，按实测瓶颈重排<a href="roadmap.html">改进规划</a>。</p></div>
+      <div class="en" lang="en"><p>Wrote the module-by-module <a href="paper.html">code vs. paper</a> page and re-ordered the <a href="roadmap.html">roadmap</a> by measured bottleneck.</p></div></div></li>
+    <li class="bad"><time>22:11</time><div class="pair">
+      <div class="zh"><p>工程化：RTL 打开 <code>-Wall</code> 清警告时，找出一个真 bug：4×4 版本的权重存储有一半寻址不到。修完后大矩阵还是 136,109 个周期，一个周期都没变。</p></div>
+      <div class="en" lang="en"><p>Clean-up: turning on <code>-Wall</code> for the RTL surfaced a real bug, half of the 4×4 build's weight memory was unreachable. After the fix the big GEMM still took 136,109 cycles, not one cycle different.</p></div></div></li>
+    <li><time>22:31</time><div class="pair">
+      <div class="zh"><p>整理参考文献，逐个核对 DOI 和 arXiv 编号。</p></div>
+      <div class="en" lang="en"><p>References collected; every DOI and arXiv number checked.</p></div></div></li>
+    <li class="bad"><time>22:33</time><div class="pair">
+      <div class="zh"><p>最后查漏：文档里的量化损失（1.476 → 1.484）是在 2,048 个字符的小样本上测的。换成 64 段 × 256 字符重测：1.523 → 1.530，三处文档一起改。</p></div>
+      <div class="en" lang="en"><p>Final pass: the quantization loss in the docs (1.476 → 1.484) came from a 2,048-character sample. Re-measured on 64 windows × 256 characters: 1.523 → 1.530, fixed in all three places.</p></div></div></li>
+    <li class="bad"><time>12-07 17:21</time><div class="pair">
+      <div class="zh"><p>推上 GitHub，第一次被拒：<code>the receiving end does not support this repository's hash algorithm</code>。GitHub 上的仓库是 SHA-256 格式，本地是 SHA-1。按 SHA-256 重新初始化后推送成功。</p></div>
+      <div class="en" lang="en"><p>Pushed to GitHub and got rejected: <code>the receiving end does not support this repository's hash algorithm</code>. The GitHub repository uses SHA-256, the local one used SHA-1. Re-initialized as SHA-256 and the push went through.</p></div></div></li>
+    <li class="hot"><time>17:23</time><div class="pair">
+      <div class="zh"><p>两个 CI 都挂在第一步：<code>actions/checkout@v4</code> 拉不到 SHA-256 的提交（<code>couldn't find remote ref</code>）。升到 v6（6.0.3 修了这个问题）后全绿：GitHub 上编译 4 种尺寸、随机矩阵比对、GPT 逐字比对，网页自动发布。</p></div>
+      <div class="en" lang="en"><p>Both CI jobs died at the first step: <code>actions/checkout@v4</code> could not fetch a SHA-256 commit (<code>couldn't find remote ref</code>). After moving to v6 (6.0.3 fixed this), everything is green: GitHub builds all four sizes, runs the random GEMMs and the GPT comparison, and publishes this site.</p></div></div></li>
+  </ol>
+</div></section>
+
+<!-- ============================================================ paper -->
+<section class="band" style="padding-top:0" id="paper"><div class="wrap sec">
+  <h2><span class="zh">从 TPU v1 论文学到的 7 件事</span><span class="en">Seven things the TPU v1 paper taught</span></h2>
+  <div class="pair">
+    <div class="zh"><p class="mute">Jouppi et al., <i>In-Datacenter Performance Analysis of a Tensor Processing Unit</i>, ISCA 2017。每一条先写论文怎么说，再写它在这里变成了什么。有几条是做完、测完以后才真正读懂的。逐模块的代码对照在<a href="paper.html">对照论文</a>。</p></div>
+    <div class="en" lang="en"><p class="mute">Jouppi et al., <i>In-Datacenter Performance Analysis of a Tensor Processing Unit</i>, ISCA 2017. Each item gives what the paper says, then what it turned into here. Some only made sense after building and measuring. The module-by-module code comparison is on <a href="paper.html">vs. the paper</a>.</p></div>
+  </div>
+
+  <div class="card"><div class="pair">
+    <div class="zh"><h3>1. 瓶颈是带宽，不是算力</h3>
+      <p><span class="k">论文</span>　六个线上应用里，多层感知机和 LSTM 这四个受内存带宽限制，只有两个卷积网络吃得到峰值算力。论文还推算过：换成带宽更高的 GDDR5，比加大阵列更有用。</p>
+      <p><span class="k">这里</span>　逐字生成时阵列利用率只有 4.9%。批大小 1、2、4 用的周期数几乎一样（62,112 / 62,180 / 62,316），因为时间全花在搬权重上。所以没有把阵列加大：在板载 DDR3 的带宽下，32×32 只比 16×16 快 7%。</p></div>
+    <div class="en" lang="en"><h3>1. The bottleneck is bandwidth, not compute</h3>
+      <p><span class="k">Paper</span>　Of six production workloads, the four MLPs and LSTMs are limited by memory bandwidth; only the two CNNs reach peak compute. The paper also estimates that higher-bandwidth GDDR5 memory would help more than a bigger array.</p>
+      <p><span class="k">Here</span>　During token-by-token generation the array is 4.9% utilized. Batch sizes 1, 2 and 4 take almost the same number of cycles (62,112 / 62,180 / 62,316), because the time all goes to moving weights. So the array was not made bigger: at the board's DDR3 bandwidth, 32×32 is only 7% faster than 16×16.</p></div>
+  </div></div>
+
+  <div class="card"><div class="pair">
+    <div class="zh"><h3>2. 缓冲区多大，由屋顶线算出来</h3>
+      <p><span class="k">论文</span>　累加器为什么是 4096 个？每字节权重要做约 1350 次运算才能吃满峰值，取整到 2048，再翻倍做双缓冲。尺寸是算出来的，不是拍脑袋。</p>
+      <p><span class="k">这里</span>　同样的算法，这颗芯片的拐点只有每字节约 16 次（实测批大小 32 起吃满）。512 行的累加器能放下一批 128 行的 4 个输出块，再大也换不来速度。小芯片的拐点低，是因为它的算力和带宽一起缩小了，但缩小的比例不同：算力是 TPU v1 的 1/1200，带宽只是 1/14。</p></div>
+    <div class="en" lang="en"><h3>2. The roofline tells you how big the buffers should be</h3>
+      <p><span class="k">Paper</span>　Why 4,096 accumulators? Reaching peak takes about 1,350 operations per byte of weights; round up to 2,048, then double it for double buffering. The size is derived, not guessed.</p>
+      <p><span class="k">Here</span>　The same arithmetic puts this chip's ridge point at only about 16 per byte (measured: compute-bound from batch 32). A 512-row accumulator holds four output blocks of a 128-row batch, and more would not buy speed. The small chip's ridge point is low because compute and bandwidth shrank by different factors: compute is 1/1200 of TPU v1, bandwidth only 1/14.</p></div>
+  </div></div>
+
+  <div class="card"><div class="pair">
+    <div class="zh"><h3>3. 装权重要和计算重叠，而且预取要够深</h3>
+      <p><span class="k">论文</span>　权重从 DRAM 进入 4 块深的权重 FIFO，<code>Read_Weights</code> 发出地址就算完成；矩阵单元里的权重是双缓冲的，新一块在后台移入。</p>
+      <p><span class="k">这里</span>　<code>LOAD_W</code> 同样不阻塞，每格两组权重让新旧两块同时在阵列里工作。但预取只有 1 块深：每块权重平均要 20.4 个周期，装载本身只要 16 个。论文那个“4 块深”是有道理的，<a href="roadmap.html">R2</a> 打算补上。</p></div>
+    <div class="en" lang="en"><h3>3. Overlap weight loading with compute, and prefetch deep enough</h3>
+      <p><span class="k">Paper</span>　Weights flow from DRAM into a weight FIFO four tiles deep; <code>Read_Weights</code> completes as soon as the address is sent; the matrix unit double-buffers weights, shifting the next tile in behind the current one.</p>
+      <p><span class="k">Here</span>　<code>LOAD_W</code> doesn't block either, and two banks per cell let an old and a new tile work in the array at the same time. But prefetch is only one tile deep: each tile takes 20.4 cycles on average while loading itself needs 16. The paper's four-deep FIFO is there for a reason; <a href="roadmap.html">R2</a> plans to add depth.</p></div>
+  </div></div>
+
+  <div class="card"><div class="pair">
+    <div class="zh"><h3>4. 指令粒度其实是带宽问题</h3>
+      <p><span class="k">论文</span>　CISC 风格，一条 <code>MatrixMultiply</code> 处理 B×256 的输入乘一整块 256×256 权重，跑 B 个周期；主机送指令，平均每条 10–20 个周期。</p>
+      <p><span class="k">这里</span>　一条 <code>MATMUL</code> 只对一块 16×16 权重。一个字符要 20,240 块权重，也就是 4 万多条指令、330 KB，比真正的数据（73 KB）还多。指令存储放不下，每个字符都要重发。这一条是测出 403 KB 以后才真正读懂的。<a href="roadmap.html">R1</a> 的大 GEMM 指令，就是照论文的粒度改回去。</p></div>
+    <div class="en" lang="en"><h3>4. Instruction granularity is really a bandwidth decision</h3>
+      <p><span class="k">Paper</span>　CISC style: one <code>MatrixMultiply</code> takes a B×256 input against a whole 256×256 weight tile and runs for B cycles; the host sends the instructions, which average 10–20 cycles each.</p>
+      <p><span class="k">Here</span>　One <code>MATMUL</code> covers a single 16×16 tile. A character needs 20,240 tiles, so over 40,000 instructions and 330 KB, more than the actual data (73 KB). They don't fit in instruction memory, so they're re-sent for every character. This one only sank in after measuring the 403 KB. The big GEMM instruction in <a href="roadmap.html">R1</a> goes back to the paper's granularity.</p></div>
+  </div></div>
+
+  <div class="card"><div class="pair">
+    <div class="zh"><h3>5. 确定性比“平均更快”更有用</h3>
+      <p><span class="k">论文</span>　TPU 去掉了缓存、分支预测、乱序执行这些让平均情况变快的机制，执行时间是确定的，正好满足线上服务第 99 百分位的响应时间要求。</p>
+      <p><span class="k">这里</span>　同样没有任何不确定的机制，所以周期数能精确复现：改 RTL 前后，同一个大矩阵都是 136,109 个周期。“性能有没有变”因此成了一个能自动检查的事实，性能模型也能拿实测来校准（误差在 10% 以内）。</p></div>
+    <div class="en" lang="en"><h3>5. Determinism beats "faster on average"</h3>
+      <p><span class="k">Paper</span>　The TPU drops caches, branch prediction and out-of-order execution, the machinery that speeds up the average case. Its timing is deterministic, which fits the 99th-percentile response-time limits of a production service.</p>
+      <p><span class="k">Here</span>　Nothing nondeterministic either, so cycle counts reproduce exactly: before and after the RTL clean-up, the big GEMM took 136,109 cycles. "Did performance change?" became something a script can check, and the performance model could be calibrated against measurements (within 10%).</p></div>
+  </div></div>
+
+  <div class="card"><div class="pair">
+    <div class="zh"><h3>6. 推理用 8 位整数就够</h3>
+      <p><span class="k">论文</span>　TPU v1 用 8 位整数做推理，训练仍然在 GPU 和 CPU 上。</p>
+      <p><span class="k">这里</span>　训练后量化：权重按输出列定比例，激活按张量、用第 99.99 百分位校准。验证集 loss 只多 0.007（1.523 → 1.530），下一个字符的预测 95.7% 和浮点版一致。训练要的精度 int8 给不了，所以这个项目和 TPU v1 一样只做推理；训练是 TPU v2 改用 bfloat16 以后才有的。</p></div>
+    <div class="en" lang="en"><h3>6. 8-bit integers are enough for inference</h3>
+      <p><span class="k">Paper</span>　TPU v1 runs inference in 8-bit integers; training stays on GPUs and CPUs.</p>
+      <p><span class="k">Here</span>　Post-training quantization: per-output-column weight scales, per-tensor activation scales calibrated at the 99.99th percentile. Validation loss rises by only 0.007 (1.523 → 1.530) and 95.7% of next-character predictions match the float model. Training needs more precision than int8, so like TPU v1 this project only does inference; training arrived with TPU v2 and bfloat16.</p></div>
+  </div></div>
+
+  <div class="card"><div class="pair">
+    <div class="zh"><h3>7. 做简单的协处理器，才能做得快</h3>
+      <p><span class="k">论文</span>　TPU 像浮点协处理器一样挂在 PCIe 上，由主机送指令，自己不取指。论文说它从立项到部署进数据中心只用了 15 个月，简单是原因之一。</p>
+      <p><span class="k">这里</span>　片上只有四条指令；主机在芯片空闲时直接读写各块存储，计划里的 <code>LOAD_A</code>、<code>STORE</code> 没有做成指令。省下的复杂度换来了一天之内逐位验证完的完整系统。代价是主机 I/O 和计算不能重叠，上板后会成为瓶颈。</p></div>
+    <div class="en" lang="en"><h3>7. Keep the coprocessor simple and you can build it fast</h3>
+      <p><span class="k">Paper</span>　The TPU sits on PCIe like a floating-point coprocessor: the host sends instructions and the TPU fetches none itself. The paper says it went from project start to datacenter deployment in 15 months, and simplicity is part of why.</p>
+      <p><span class="k">Here</span>　Four instructions on chip; the host reads and writes the memories directly while the chip is idle, so the planned <code>LOAD_A</code> and <code>STORE</code> never became instructions. The complexity saved is what made a complete, bit-exact system possible in a day. The price: host I/O can't overlap compute, which will hurt on a real board.</p></div>
+  </div></div>
+</div></section>
+
+<!-- ============================================================ design -->
+<section class="band" style="padding-top:0" id="design"><div class="wrap sec">
+  <h2><span class="zh">为什么这样设计</span><span class="en">Why it's built this way</span></h2>
+  <div class="pair">
+    <div class="zh"><p class="mute">每张卡片写一个决定：选了什么、为什么、代价是什么。</p></div>
+    <div class="en" lang="en"><p class="mute">One decision per card: what was chosen, why, and what it costs.</p></div>
+  </div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>16×16，不是 32×32</h3>
+      <p>阵列尺寸是参数，4×4 到 32×32 都能编译，默认 16×16。目标 FPGA Artix-7 100T 只有 240 个 DSP，32×32 要 1024 个乘法器，放不下。而且在板载 DDR3 约 1.6 GB/s 的带宽下，逐字生成从 16×16 换到 32×32 只快 7%（273 → 293 字符/秒）。</p>
+      <p class="mute">代价：256 个乘法器也比 240 个 DSP 多，上板时要让一个 DSP 做两个 int8 乘法，或者一部分用 LUT。</p></div>
+    <div class="en" lang="en"><h3>16×16, not 32×32</h3>
+      <p>The array size is a parameter; anything from 4×4 to 32×32 builds, and 16×16 is the default. The target FPGA, an Artix-7 100T, has only 240 DSPs; 32×32 needs 1,024 multipliers. And at the board's DDR3 bandwidth (about 1.6 GB/s), going from 16×16 to 32×32 makes generation only 7% faster (273 → 293 characters per second).</p>
+      <p class="mute">Cost: 256 multipliers is still more than 240 DSPs, so on the board one DSP will have to do two int8 multiplies, or some will be built from LUTs.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>权重驻留</h3>
+      <p>和 TPU v1 一样：一块权重装进阵列后不动，一整批激活值一行一行流过去。Transformer 的线性层权重多、每次的激活少，权重装一次就能被每一行用一遍；每列每个周期只需要送进 1 字节激活。</p>
+      <p class="mute">代价：批大小为 1 时，每块权重装载 16 个周期只换来 1 个周期的计算。这就是逐字生成慢的根本原因。</p></div>
+    <div class="en" lang="en"><h3>Weight-stationary</h3>
+      <p>Same as TPU v1: a weight tile is loaded into the array and stays put while a whole batch of activations streams through row by row. Transformer linear layers have lots of weights and few activations per step, so a tile loaded once is reused by every row, and each row of the array takes just one byte of activation per cycle.</p>
+      <p class="mute">Cost: at batch size 1, every tile costs 16 cycles to load and is used for 1 cycle of compute. That is the root of slow token-by-token generation.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>每格两组权重，“用哪组”跟着激活值走</h3>
+      <p>换权重的时候，阵列里斜着推进的波前还有一半在用旧权重。如果整个阵列同时切换，就得等旧数据全部流出，大约 2N 个周期。这里每个激活值自带 1 位 <code>sel</code>，告诉每一格用 <code>w0</code> 还是 <code>w1</code>，新旧两块可以同时在阵列里，块与块之间不留空泡。论文只说了“双缓冲”，这个做法是自己想的。</p>
+      <p class="mute">代价：每格多一组 8 位权重寄存器；控制器要记住每组权重最后被用到的时间（<code>bank_hold</code>，2N+1 个周期），过了才能覆盖。</p></div>
+    <div class="en" lang="en"><h3>Two weight banks per cell; the bank choice rides with the activation</h3>
+      <p>When the tile changes, half of the diagonal wavefront in the array is still using the old weights. Switching the whole array at once would mean waiting about 2N cycles for the old data to drain. Here every activation carries one <code>sel</code> bit telling each cell whether to use <code>w0</code> or <code>w1</code>, so old and new tiles share the array and there's no bubble between tiles. The paper only says "double-buffered"; this mechanism is this project's own.</p>
+      <p class="mute">Cost: a second 8-bit weight register in every cell, and the controller must track when each bank was last used (<code>bank_hold</code>, 2N+1 cycles) before overwriting it.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>权重从顶部移入，最后一行先进</h3>
+      <p>每列有一条纵向的移位链，先进去的走得最远。所以装载器从这块权重的第 N−1 行开始读，16 个周期后它正好停在最底下一格，第 0 行停在最上面。不需要给每一格拉写地址线，每格只多一个 8 位寄存器，再用一个周期把整条链拷进空闲的那组。</p></div>
+    <div class="en" lang="en"><h3>Tiles shift in from the top, last row first</h3>
+      <p>Each column has a vertical shift chain, and whatever enters first travels farthest. So the loader reads the tile starting from row N−1; after 16 cycles it sits in the bottom cell and row 0 sits at the top. No write-address wires to every cell, just one 8-bit register per cell, and a single cycle copies the whole chain into the idle bank.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>累加器按列独立，控制信号走一条错开的延迟线</h3>
+      <p>阵列底部第 j 列的结果比第 0 列晚 j 个周期出来。与其把结果重新对齐，不如让地址和“写入还是累加”标志走一条同样错开的延迟线：第 j 列从第 N−1+j 级取控制信号。每列自己对齐，不需要整理电路。</p>
+      <p class="mute">代价：一条 2N−1 级、每级 11 位的移位寄存器。</p></div>
+    <div class="en" lang="en"><h3>Per-column accumulators, with control on a skewed delay line</h3>
+      <p>Column j's result leaves the bottom of the array j cycles after column 0's. Instead of re-aligning the results, the address and the write-or-accumulate flag travel down a delay line with the same skew: column j takes its control from stage N−1+j. Each column lines itself up; no de-skew buffer needed.</p>
+      <p class="mute">Cost: a shift register of 2N−1 stages, 11 bits each.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>同步读的存储，加一条读改写旁路</h3>
+      <p>FPGA 的块存储（BRAM）只支持同步读，为了以后能上板，累加器也这样写。读和写差一个周期，连续两行累加到同一个地址时会读到旧值，所以加一条旁路：上一周期刚写的地址，直接拿正在写的值。论文没有讲这个冒险，它是写 RTL 时才会碰到的细节。</p></div>
+    <div class="en" lang="en"><h3>Synchronous-read memories with a read-modify-write bypass</h3>
+      <p>FPGA block RAM only supports synchronous reads, so the accumulator is written that way to be board-ready. Reads and writes are a cycle apart, and two back-to-back accumulates into the same address would read a stale value, so there's a bypass: if the address was written last cycle, take the value being written. The paper doesn't mention this hazard; you only meet it writing the RTL.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>重新量化：定点乘数加舍入右移</h3>
+      <p>和 TFLite/gemmlowp 同一种做法（Jacob et al., CVPR 2018）：<code>clamp(relu?(((acc + bias) × M + 2^(s−1)) >> s), −128, 127)</code>，M 在 [2³⁰, 2³¹)，s 在 1–63，每列各自一组。硬件里写成“先右移 s−1 位、加 1、再右移 1 位”，结果完全相同，中间值却不会超过 64 位。黄金模型用 Python 任意精度整数算同一个公式。</p>
+      <p class="mute">代价：四级流水，每列一个 33 位 × 31 位的乘法器。</p></div>
+    <div class="en" lang="en"><h3>Requantization: fixed-point multiplier plus rounding shift</h3>
+      <p>The TFLite/gemmlowp method (Jacob et al., CVPR 2018): <code>clamp(relu?(((acc + bias) × M + 2^(s−1)) >> s), −128, 127)</code>, with M in [2³⁰, 2³¹) and s in 1–63, one pair per column. The hardware computes it as "shift right by s−1, add 1, shift right by 1", which gives the identical result while keeping intermediates within 64 bits. The golden model evaluates the same formula with Python's arbitrary-precision integers.</p>
+      <p class="mute">Cost: a four-stage pipeline and one 33-bit × 31-bit multiplier per column.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>先有黄金模型，硬件逐位照做</h3>
+      <p>有了逐位标准，测试就能完全自动：随机形状（1 行、奇数尺寸、跨多个分块）、极值（−128、127）、四种阵列尺寸。运行时有 <code>TPURuntime</code> 和 <code>GoldenRuntime</code> 两个后端，接口相同，同一套 GPT 代码能在两边跑，每一次矩阵乘法都能在线比对。</p>
+      <p class="mute">代价：浮点运算（LayerNorm、softmax）很难这样逐位验证，所以先留在主机上。</p></div>
+    <div class="en" lang="en"><h3>Golden model first; the hardware matches it bit for bit</h3>
+      <p>With a bit-exact reference, testing is fully automatic: random shapes (one row, odd sizes, many tiles), extreme values (−128, 127), four array sizes. The runtime has two back ends with one interface, <code>TPURuntime</code> and <code>GoldenRuntime</code>, so the same GPT code runs on either and every matrix multiply can be checked live.</p>
+      <p class="mute">Cost: floating-point steps (LayerNorm, softmax) are hard to verify bit for bit this way, so they stay on the host for now.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>KV 缓存放进权重存储</h3>
+      <p>注意力里的 q·Kᵀ 和 p·V 本质上也是矩阵乘法，只是“权重”是之前算出来的 K 和 V。把它们写进权重存储，就能用同样的指令在 TPU 上算，GPT 里所有的矩阵乘法都上了芯片，不只是线性层。</p>
+      <p class="mute">代价：每个字符主机要写 26 KB 的 K、V。<a href="roadmap.html">R1</a> 计划加一条片上写入的指令。</p></div>
+    <div class="en" lang="en"><h3>The KV cache lives in weight memory</h3>
+      <p>Attention's q·Kᵀ and p·V are matrix multiplies too; the "weights" are just the K and V computed earlier. Writing them into weight memory lets the same instructions run them on the TPU, so every matrix multiply in the GPT is on chip, not only the linear layers.</p>
+      <p class="mute">Cost: the host writes 26 KB of K and V per character. <a href="roadmap.html">R1</a> plans an on-chip write instruction.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>FFN 的隐层不离开芯片</h3>
+      <p>统一缓冲区按“K 块优先”排布：激活单元写出的第 nb 个输出块，正好是下一层要读的第 kb 个输入块。所以 FFN 第一层的结果经过 ReLU 和重新量化，原地留在统一缓冲区，直接喂给第二层，1024 维的隐层一个字节都不回主机。</p></div>
+    <div class="en" lang="en"><h3>The FFN hidden layer never leaves the chip</h3>
+      <p>The unified buffer is laid out K-block-major: output block nb written by the activation unit is exactly input block kb for the next layer. So the first FFN layer's output is ReLU'd and requantized in place and feeds the second layer directly; not one byte of the 1,024-wide hidden layer goes back to the host.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>自己训练字符级 GPT，不用现成模型</h3>
+      <p>中途也考虑过直接拿现成模型来推理。GPT-2 small 有 1.24 亿参数，int8 也要 124 MB，是 8 MB 权重存储的 15 倍；它用 GELU，激活单元只会 ReLU；仿真里每个字符要 3–4 秒。字符级 GPT 词表只有 65 个字符，480 万参数，Apple GPU 上 17 分钟训完，仿真里每秒 5–6 个字符，能看着它实时写。</p>
+      <p class="mute">代价：模型小，只学会了“像莎士比亚”，意思经常不通；验证集 loss 约 1.52，和 nanoGPT 在同一数据上的约 1.47 接近，但参数不到它一半。</p></div>
+    <div class="en" lang="en"><h3>A self-trained char-level GPT instead of an off-the-shelf model</h3>
+      <p>Running an existing model was considered along the way. GPT-2 small has 124 million parameters, 124 MB even in int8, 15× the 8 MB weight memory; it uses GELU, while the activation unit only knows ReLU; in simulation each character would take 3–4 seconds. The character-level GPT has a 65-character vocabulary and 4.8 million parameters, trains in 17 minutes on an Apple GPU, and runs at 5–6 characters per second in simulation, fast enough to watch it write.</p>
+      <p class="mute">Cost: a small model learns to sound like Shakespeare and often makes no sense. Validation loss is about 1.52, near nanoGPT's ~1.47 on the same data with under half its parameters.</p></div>
+  </div></div>
+
+  <div class="card ok"><div class="pair">
+    <div class="zh"><h3>不往系统里装东西</h3>
+      <p>每个 Python 脚本把依赖写在文件头（PEP 723），用 <code>uv run</code> 自动准备环境；本机和 CI 用的是同一套命令（<code>make build</code>、<code>make test</code>）。要的系统工具只有 Verilator 和 C++ 编译器。</p></div>
+    <div class="en" lang="en"><h3>Nothing installed into the system</h3>
+      <p>Every Python script declares its dependencies in its header (PEP 723) and <code>uv run</code> prepares the environment; the laptop and CI use the same commands (<code>make build</code>, <code>make test</code>). The only system tools needed are Verilator and a C++ compiler.</p></div>
+  </div></div>
+</div></section>
+
+<!-- ============================================================ pitfalls -->
+<section class="band" style="padding-top:0" id="pitfalls"><div class="wrap sec">
+  <h2><span class="zh">踩过的 17 个坑</span><span class="en">Seventeen things that went wrong</span></h2>
+  <div class="pair">
+    <div class="zh"><p class="mute">按出现顺序。每个写了现象、原因和修法；没修的也写明了。</p></div>
+    <div class="en" lang="en"><p class="mute">In the order they happened. Each has the symptom, the cause and the fix; the ones not fixed say so.</p></div>
+  </div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>1. 第一次编译就链接失败</h3><p><code>Undefined symbols: "sc_time_stamp()"</code>。自己写 C++ 驱动来调 Verilator 模型时，它的运行库要求提供这个函数（报告当前仿真时间）。修法：在 <code>sim/tpu_capi.cpp</code> 里补一个返回 0 的实现。</p></div>
+    <div class="en" lang="en"><h3>1. The very first build failed to link</h3><p><code>Undefined symbols: "sc_time_stamp()"</code>. When you drive a Verilator model from your own C++, its runtime library expects you to provide this function (it reports simulation time). Fix: a stub returning 0 in <code>sim/tpu_capi.cpp</code>.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>2. 第一次测试就全过，反而不敢信</h3><p>0 错误可能是测试本身没在测。修法：故意埋 bug。永远用 <code>w0</code>：50 个随机矩阵里 6 个不一致（例如 64×21 乘 21×7，第一个错的位置得到 21684，应为 4549）；去掉符号扩展：同样被抓。两个 bug 都恢复后重新全过。</p></div>
+    <div class="en" lang="en"><h3>2. Every test passed the first time, which was hard to believe</h3><p>Zero errors can mean the test isn't testing. Fix: plant bugs. Always using <code>w0</code>: 6 of 50 random GEMMs mismatched (e.g. 64×21 times 21×7, first bad entry 21684 instead of 4549). Dropping the sign extension: also caught. With both restored, everything passed again.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>3. 大矩阵测试在 4×4 上放不下</h3><p><code>AssertionError: UB full</code>。256×512 的测试是按 16 宽写死的，4×4 的统一缓冲区行数不够。修法：测试形状按阵列尺寸缩放。</p></div>
+    <div class="en" lang="en"><h3>3. The big-GEMM test didn't fit on 4×4</h3><p><code>AssertionError: UB full</code>. The 256×512 case was written for a 16-wide array and the 4×4 unified buffer didn't have the rows. Fix: scale the test shape with the array size.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>4. 两个运行时的接口悄悄不一样了</h3><p>GPT 在黄金模型上跑时报错：<code>GoldenRuntime.gemm</code> 没有 <code>cache</code> 参数，只有 <code>TPURuntime</code> 加了。修法：补上参数。教训：号称“接口相同”的两个类，要用同一段代码一起测。</p></div>
+    <div class="en" lang="en"><h3>4. The two runtimes quietly drifted apart</h3><p>Running the GPT on the golden model crashed: <code>GoldenRuntime.gemm</code> had no <code>cache</code> argument; only <code>TPURuntime</code> had gained it. Fix: add it. Lesson: two classes that claim the same interface need to be exercised by the same code.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>5. 换阵列尺寸，存储接连放不下</h3><p>编 8×8 时先后报 <code>PRAM full</code>、<code>DRAM full</code>、指令存储放不下。原因：容量按“行数”写死，而一行是 N 字节、分块数按 1/N² 变化。修法：权重存储和统一缓冲区按字节固定（8 MB、256 KB），参数存储加到 2¹¹ 项，指令存储按 2^(22−2·log₂N) 条。这样四种尺寸的比较也才公平。</p></div>
+    <div class="en" lang="en"><h3>5. Changing the array size overflowed memory after memory</h3><p>Building 8×8 hit <code>PRAM full</code>, then <code>DRAM full</code>, then an oversized program. The cause: capacities were fixed in rows, but a row is N bytes and the tile count scales as 1/N². Fix: weight memory and unified buffer fixed in bytes (8 MB, 256 KB), parameter memory raised to 2¹¹ entries, instruction memory sized 2^(22−2·log₂N). That also makes the four sizes a fair comparison.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>6. 仿真慢，优化也没用</h3><p>每秒约 290 万周期，每个字符约 41 万周期，所以只有每秒 5–6 个字符。另外编了 Verilator 多线程版和 <code>-O3 -mcpu=native</code> 版对比，都没有变快，这么小的设计吃不到这些优化。没修，接受了。</p></div>
+    <div class="en" lang="en"><h3>6. Simulation is slow, and optimizing didn't help</h3><p>About 2.9 million cycles per second at about 410,000 cycles per character: 5–6 characters per second. Variants with Verilator threads and <code>-O3 -mcpu=native</code> were no faster; a design this small doesn't benefit. Not fixed; accepted.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>7. 训练看起来卡死了</h3><p>日志停在第 1500 步好几分钟。不是死锁：同时在编另外两种尺寸的 Verilator，CPU 被占满，训练跟着变慢。修法：确认进程还活着，等编译结束；之后每 500 步约 100 秒。</p></div>
+    <div class="en" lang="en"><h3>7. Training looked frozen</h3><p>The log sat at step 1,500 for minutes. Not a hang: Verilator builds of the other two sizes were running at the same time, the CPU was saturated and training slowed with it. Fix: confirm the process was alive and wait for the builds; afterwards it ran about 100 seconds per 500 steps.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>8. 模型过拟合了（没修）</h3><p>训练集 loss 一直降到 0.91，验证集 loss 却从第 3000 步的 1.47 回升到最后的 1.52，而保存的是最后一步。修法应该是保存验证集最好的那一步、加大 dropout，要再训练十几分钟。现在仓库里的仍是最后一步的权重，文档里的数字也都按它报。</p></div>
+    <div class="en" lang="en"><h3>8. The model overfit (not fixed)</h3><p>Training loss kept falling to 0.91 while validation loss climbed from 1.47 at step 3,000 to 1.52 at the end, and the last step is what was saved. The fix would be keeping the best-validation checkpoint and more dropout, another fifteen-odd minutes of training. The repository still ships the last-step weights, and every number on this site is reported for them.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>9. “每秒 350 个字符”让人误会</h3><p>第一版总结只给了按 150 MHz 推算的速度，看起来很强。实测对比：M4 Pro 的 CPU 每秒 1,640 个字符，快 4.5 倍；64 路并发时 Mac GPU 每秒 34,720 个。修法：写了<a href="reality.html">有多快</a>，把每个推算的前提都标出来。</p></div>
+    <div class="en" lang="en"><h3>9. "350 characters per second" misled</h3><p>The first summary only gave the speed projected at 150 MHz, which looked impressive. Measured: the M4 Pro's CPU does 1,640 characters per second, 4.5× faster; with 64 streams the Mac GPU does 34,720. Fix: the <a href="reality.html">How fast</a> page, with every projection's assumptions spelled out.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>10. 每个字符 403 KB 的主机通信（没修）</h3><p>测出来以后才发现的设计缺陷：330 KB 是指令，因为一条指令只管一块 16×16 权重，全模型的程序放不下 16K 条的指令存储。上板时按 USB 2.0 只有每秒 62 个字符，按 3 Mbaud 串口不到 1 个。修法在 <a href="roadmap.html">R1</a>：一条指令做完整个矩阵乘法。</p></div>
+    <div class="en" lang="en"><h3>10. 403 KB of host traffic per character (not fixed)</h3><p>A design flaw that only showed up when measured: 330 KB of it is instructions, because one instruction covers one 16×16 tile and the whole model's program doesn't fit in the 16K-entry instruction memory. On a board that's 62 characters per second over USB 2.0 and under 1 over a 3 Mbaud serial port. The fix is <a href="roadmap.html">R1</a>: one instruction per whole matrix multiply.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>11. 屋顶线扫描在批大小 256 时溢出</h3><p>扫批大小 1 到 256 时，256 行的激活加输出放不下 256 KB 的统一缓冲区。修法：扫到 128 为止，128 时利用率已经 96.7%，曲线早就平了。</p></div>
+    <div class="en" lang="en"><h3>11. The roofline sweep overflowed at batch 256</h3><p>Sweeping batch sizes 1 to 256, 256 rows of activations plus outputs didn't fit the 256 KB unified buffer. Fix: stop at 128, where utilization is already 96.7% and the curve has long flattened.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>12. 性能模型的误差说小了</h3><p>一开始说性能模型和 RTL 实测差 5% 以内，逐项核对后发现 8×8 的逐字生成差 9.5%。修法：所有文档改成“10% 以内”。</p></div>
+    <div class="en" lang="en"><h3>12. The performance model's error was understated</h3><p>The first claim was that the model matched the RTL within 5%; checking case by case, 8×8 decode was off by 9.5%. Fix: every document now says "within 10%".</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>13. <code>-Wall</code> 找出一个真 bug</h3><p>清理位宽警告时发现：4×4 版本的权重存储有 2²¹ 行，但指令里的地址字段只有 20 位，后一半永远寻址不到。修法：权重存储最多 2²⁰ 行（4×4 时 4 MB，其他尺寸仍是 8 MB），Python 驱动同步改。改完全部重测，大矩阵周期数仍是 136,109，说明其他行为没变。四种尺寸现在 0 个警告。</p></div>
+    <div class="en" lang="en"><h3>13. <code>-Wall</code> found a real bug</h3><p>While cleaning up width warnings: the 4×4 build's weight memory had 2²¹ rows but the instruction's address field is 20 bits, so the upper half could never be reached. Fix: cap weight memory at 2²⁰ rows (4 MB at 4×4, still 8 MB elsewhere) and update the Python driver to match. Everything was re-tested; the big GEMM still took 136,109 cycles, so nothing else changed. All four sizes now build with zero warnings.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>14. 改完代码，网页里引用的行号漂了</h3><p><a href="paper.html">对照论文</a>页引用了具体行号（比如 <code>rtl/tpu.v:94–106</code>），RTL 一改就全错位。修法：逐个重新核对。之后每次改 RTL 都要重查一遍。</p></div>
+    <div class="en" lang="en"><h3>14. Line numbers cited on the site drifted after code changes</h3><p>The <a href="paper.html">vs. the paper</a> page cites exact lines (e.g. <code>rtl/tpu.v:94–106</code>), and the RTL clean-up shifted them all. Fix: re-check each one. Any RTL edit means re-checking them again.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>15. 量化损失是在小样本上测的</h3><p>文档原来写 1.476 → 1.484，是在 8 段、共 2,048 个字符上测的，和训练日志对不上。修法：换成 64 段 × 256 字符重测，1.523 → 1.530（+0.007），README、PLAN 和网页三处一起改。“只多 0.007”这个结论没变，绝对值变了。</p></div>
+    <div class="en" lang="en"><h3>15. The quantization loss came from a tiny sample</h3><p>The docs said 1.476 → 1.484, measured on 8 windows, 2,048 characters, which didn't agree with the training log. Fix: re-measure on 64 windows × 256 characters: 1.523 → 1.530 (+0.007), updated in the README, the plan and the site. The "+0.007" conclusion held; the absolute numbers changed.</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>16. GitHub 仓库是 SHA-256 格式</h3><p>推送报 <code>the receiving end does not support this repository's hash algorithm</code>。用 <code>GIT_TRACE_PACKET</code> 看到服务器声明 <code>object-format=sha256</code>，本地仓库是 SHA-1。修法：<code>git init --object-format=sha256</code> 重新提交。紧接着两个 CI 都在 <code>actions/checkout@v4</code> 失败，它不认识 SHA-256 的提交；升到 <code>@v6</code>（6.0.3 修了这个问题）。</p></div>
+    <div class="en" lang="en"><h3>16. The GitHub repository uses SHA-256</h3><p>The push failed with <code>the receiving end does not support this repository's hash algorithm</code>. <code>GIT_TRACE_PACKET</code> showed the server advertising <code>object-format=sha256</code> while the local repository was SHA-1. Fix: <code>git init --object-format=sha256</code> and commit again. Right after, both CI jobs failed in <code>actions/checkout@v4</code>, which can't fetch SHA-256 commits; moved to <code>@v6</code> (6.0.3 fixed it).</p></div>
+  </div></div>
+
+  <div class="card bug"><div class="pair">
+    <div class="zh"><h3>17. CI 绿了，但还有警告</h3><p>GitHub 提示 <code>setup-uv@v5</code>、<code>configure-pages@v5</code>、<code>deploy-pages@v4</code> 还在用已经弃用的 Node.js 20；<code>setup-uv</code> 还警告找不到 <code>uv.lock</code>，缓存永远不会失效。修法：升到 Node 24 的版本（<code>setup-uv</code> 不再发布浮动的大版本标签，所以固定到 <code>v10.4.2</code>），缓存改为跟着 <code>.py</code> 文件走，因为依赖就写在脚本头部。</p></div>
+    <div class="en" lang="en"><h3>17. CI was green but still warning</h3><p>GitHub flagged <code>setup-uv@v5</code>, <code>configure-pages@v5</code> and <code>deploy-pages@v4</code> for running on deprecated Node.js 20, and <code>setup-uv</code> warned that with no <code>uv.lock</code> its cache would never be invalidated. Fix: move to the Node 24 releases (<code>setup-uv</code> no longer publishes a floating major tag, so it's pinned to <code>v10.4.2</code>), and key the cache on the <code>.py</code> files, since that's where the dependencies are declared.</p></div>
+  </div></div>
+</div></section>
+
+<!-- ============================================================ limits -->
+<section class="band" style="padding-top:0" id="limits"><div class="wrap sec">
+  <h2><span class="zh">还做不到的</span><span class="en">What it still can't do</span></h2>
+  <div class="pair">
+    <div class="zh"><ul>
+      <li>没上过 FPGA，也没综合过。150 MHz 是假设，所有“字符/秒”都是仿真周期数换算的。</li>
+      <li>比 Mac 的 CPU 慢 4.5 倍；真上板，主机通信还会再拖慢几倍到几百倍。</li>
+      <li>LayerNorm、softmax、残差相加和采样在主机上，每一层都要和主机往返。</li>
+      <li>原计划的 MNIST 手写数字 CNN 和 2×2 池化没做。</li>
+      <li>模型过拟合，保存的是最后一步而不是最好的一步。</li>
+      <li>只做推理，不能训练，和 TPU v1 一样。</li>
+    </ul>
+    <p>下一步按瓶颈排在<a href="roadmap.html">改进规划</a>里：先砍主机通信，再提利用率，再减少权重搬运，最后上板和换更大的模型。</p></div>
+    <div class="en" lang="en"><ul>
+      <li>It has never been on an FPGA or through synthesis. 150 MHz is an assumption; every "characters per second" figure is converted from simulated cycles.</li>
+      <li>It's 4.5× slower than the Mac's CPU, and on a real board host traffic would slow it down a further several to several hundred times.</li>
+      <li>LayerNorm, softmax, residual adds and sampling run on the host, so every layer makes a round trip.</li>
+      <li>The planned MNIST digit CNN and 2×2 pooling were not built.</li>
+      <li>The model overfit, and the saved weights are the last step's, not the best.</li>
+      <li>Inference only, no training, just like TPU v1.</li>
+    </ul>
+    <p>The next steps, ordered by bottleneck, are in the <a href="roadmap.html">roadmap</a>: cut host traffic first, then raise utilization, then move fewer weight bytes, and only then a board and a bigger model.</p></div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <p><span class="zh">页面里的数字来自仓库里的测量文件（<code>perf/*.json</code>、<code>models/eval.json</code>）和构建、测试的输出。</span><span class="en">Numbers on this page come from the measurement files in the repository (<code>perf/*.json</code>, <code>models/eval.json</code>) and from build and test output.</span></p>
+</div></footer>
+</body>
+</html>

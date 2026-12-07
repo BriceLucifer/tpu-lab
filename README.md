@@ -1,5 +1,10 @@
 # 迷你 TPU
 
+**中文** · [English](README.en.md)
+
+[![test](https://github.com/BriceLucifer/tpu-lab/actions/workflows/test.yml/badge.svg)](https://github.com/BriceLucifer/tpu-lab/actions/workflows/test.yml)
+[![docs](https://github.com/BriceLucifer/tpu-lab/actions/workflows/pages.yml/badge.svg)](https://bricelucifer.github.io/tpu-lab/)
+
 参照 Google 第一代 TPU（Jouppi et al., ISCA 2017）用 Verilog 写的 int8 脉动阵列推理加速器。只做推理，不支持训练，和 TPU v1 一样。
 在 Verilator 里仿真，跑一个自己训练的 480 万参数字符级 GPT：每一次矩阵乘法都在这块“芯片”上算，
 生成的文字和 numpy 黄金模型逐字一致。
@@ -15,7 +20,8 @@ I will be bries to seek a lip of men
 ```
 <sub>`uv run demo.py -n 500 -s 3` 的输出，每个字符都由 RTL 仿真算出。</sub>
 
-说明网页（推送到 GitHub 后自动发布）：[总览](docs/index.html) · [有多快](docs/reality.html) · [代码对照论文](docs/paper.html) · [改进规划](docs/roadmap.html)
+说明网页（中英对照）：<https://bricelucifer.github.io/tpu-lab/>  
+[总览](https://bricelucifer.github.io/tpu-lab/) · [有多快](https://bricelucifer.github.io/tpu-lab/reality.html) · [代码对照论文](https://bricelucifer.github.io/tpu-lab/paper.html) · [制作记](https://bricelucifer.github.io/tpu-lab/story.html) · [改进规划](https://bricelucifer.github.io/tpu-lab/roadmap.html)
 
 ## 结果一览
 
@@ -30,7 +36,9 @@ I will be bries to seek a lip of men
 
 **实话**：同一个模型，M4 Pro 的 CPU 用 PyTorch 每秒生成 1,640 个字符，是它的 4.5 倍。逐字生成时阵列 95% 的时间在等权重，
 瓶颈是带宽而不是算力，和 TPU v1 论文里多层感知机、LSTM 的结论一样。更严重的是，现在每个字符要和主机来回传 403 KB
-（其中 330 KB 是重发的指令），真上板用 UART 每秒不到 1 个字符。细节和改进办法见 [有多快](docs/reality.html) 和 [改进规划](docs/roadmap.html)。
+（其中 330 KB 是重发的指令），真上板用 UART 每秒不到 1 个字符。细节和改进办法见 [有多快](https://bricelucifer.github.io/tpu-lab/reality.html) 和 [改进规划](https://bricelucifer.github.io/tpu-lab/roadmap.html)。
+
+怎么做出来的、从论文学到了什么、每个设计为什么这样选、踩过哪些坑，见 [制作记](https://bricelucifer.github.io/tpu-lab/story.html)。
 
 ## 快速开始
 
@@ -90,7 +98,7 @@ uv run demo.py --check                      # 每次矩阵乘法都和黄金模�
 FFN 第一层的 ReLU 和重新量化在激活单元里完成，结果留在统一缓冲区直接喂给第二层。
 词嵌入、LayerNorm、softmax、残差相加和采样在主机上。
 
-各模块和论文的逐一对照（含代码行号）见 [docs/paper.html](docs/paper.html)。
+各模块和论文的逐一对照（含代码行号）见 [代码对照论文](https://bricelucifer.github.io/tpu-lab/paper.html)。
 
 ## 怎么验证的
 
@@ -133,18 +141,18 @@ FFN 第一层的 ReLU 和重新量化在激活单元里完成，结果留在统�
 | `models/` | 训练（`train_gpt.py`）、量化和推理（`gpt.py`）、权重、训练数据 |
 | `perf/` | 性能模型、测量脚本和测量结果（JSON） |
 | `tests/` | 逐位比对测试 |
-| `docs/` | 说明网页（静态 HTML，数据来自 `docs/data.js`） |
+| `docs/` | 说明网页（静态 HTML，中英对照，数据来自 `docs/data.js`） |
 | `PLAN.md` | 设计计划、进度和修订后的规划 |
 
 ## 说明网页的部署
 
-`.github/workflows/pages.yml` 会在推送到 `main` 时把 `docs/` 发布到 GitHub Pages。
-第一次需要在仓库的 Settings → Pages → Source 选 “GitHub Actions”。网页是纯静态的，本地直接用浏览器打开 `docs/index.html` 也能看。
+`.github/workflows/pages.yml` 会在推送到 `main` 时把 `docs/` 发布到 GitHub Pages（<https://bricelucifer.github.io/tpu-lab/>）。
+fork 之后第一次需要在仓库的 Settings → Pages → Source 选 “GitHub Actions”。网页是纯静态的，本地直接用浏览器打开 `docs/index.html` 也能看；右上角可以切换中文、English 和中英对照。
 
 ## 下一步
 
 按实测瓶颈排的顺序：先砍主机通信（一条指令做整个矩阵乘法），再提高利用率（多路并发、更深的权重预取），
-再减少权重搬运（int4），然后是片上 LayerNorm/softmax、上 FPGA、GPT-2 small。详见 [docs/roadmap.html](docs/roadmap.html) 和 `PLAN.md` 第 10 节。
+再减少权重搬运（int4），然后是片上 LayerNorm/softmax、上 FPGA、GPT-2 small。详见 [改进规划](https://bricelucifer.github.io/tpu-lab/roadmap.html) 和 `PLAN.md` 第 10 节。
 
 ## 参考文献和数据
 
@@ -153,7 +161,7 @@ FFN 第一层的 ReLU 和重新量化在激活单元里完成，结果留在统�
 **本项目实现的对象：TPU v1**
 
 - N. P. Jouppi, C. Young, N. Patil, D. Patterson, et al. “In-Datacenter Performance Analysis of a Tensor Processing Unit.” ISCA 2017, pp. 1–12. [链接](https://arxiv.org/abs/1704.04760)  
-  整个架构的蓝本：矩阵单元、权重 FIFO、统一缓冲区、累加器、激活流水线、CISC 指令、屋顶线分析。docs/paper.html 逐模块对照的就是这篇。
+  整个架构的蓝本：矩阵单元、权重 FIFO、统一缓冲区、累加器、激活流水线、CISC 指令、屋顶线分析。网页“代码对照论文”逐模块对照的就是这篇。
 
 **脉动阵列和数据流**
 
@@ -169,7 +177,7 @@ FFN 第一层的 ReLU 和重新量化在激活单元里完成，结果留在统�
 - B. Jacob, S. Kligys, B. Chen, M. Zhu, M. Tang, A. Howard, H. Adam, D. Kalenichenko. “Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference.” CVPR 2018. [链接](https://arxiv.org/abs/1712.05877)  
   int8 对称量化和“定点乘数 + 舍入右移”的重新量化方法，golden/golden.py 和 rtl/act.v 照此实现。
 - S. Williams, A. Waterman, D. Patterson. “Roofline: An Insightful Visual Performance Model for Multicore Architectures.” Communications of the ACM 52(4), pp. 65–76, 2009. [链接](https://doi.org/10.1145/1498765.1498785)  
-  屋顶线模型，docs/reality.html 的屋顶线图用的就是它（TPU v1 论文也用它分析）。
+  屋顶线模型，网页“有多快”的屋顶线图用的就是它（TPU v1 论文也用它分析）。
 
 **跑的模型**
 

@@ -24,13 +24,14 @@ dec_ddr = MHZ * 1e6 / s16["model_decode_ddr"]
 r64 = next(r for r in prof["roofline"] if r["M"] == 64)
 attn = prof["per_op"]["attention q·K"] + prof["per_op"]["attention p·V"]
 b64_cycles = L * r64["cycles"] + 64 * attn + 64 * prof["per_op"]["head"]
-links = [("UART 115200 波特", 11.52e3), ("UART 3 Mbaud", 300e3), ("USB 2.0（FT232H 一类，约 30 MB/s）", 30e6),
-         ("PCIe Gen2 x1（约 400 MB/s）", 400e6)]
+links = [("UART 115200 波特", "UART 115200 baud", 11.52e3), ("UART 3 Mbaud", "UART 3 Mbaud", 300e3),
+         ("USB 2.0（FT232H 一类，约 30 MB/s）", "USB 2.0 (FT232H class, ~30 MB/s)", 30e6),
+         ("PCIe Gen2 x1（约 400 MB/s）", "PCIe Gen2 x1 (~400 MB/s)", 400e6)]
 host_total = sum(prof["host_bytes"].values())
 host_data = host_total - prof["host_bytes"].get("instructions in", 0)
 t_comp = prof["decode_cycles"] / (MHZ * 1e6)
-link_rows = [dict(name=n, bps=b, tok_s=1 / (t_comp + host_total / b), tok_s_noinstr=1 / (t_comp + host_data / b))
-             for n, b in links]
+link_rows = [dict(name=n, name_en=ne, bps=b, tok_s=1 / (t_comp + host_total / b), tok_s_noinstr=1 / (t_comp + host_data / b))
+             for n, ne, b in links]
 
 data = dict(
     mhz=MHZ, eval=ev, sizes=sizes["results"], ddr_bpc=sizes["ddr_bytes_per_cycle"],

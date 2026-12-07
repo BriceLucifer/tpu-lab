@@ -1,37 +1,45 @@
 <!doctype html>
-<html lang="zh">
+<html lang="zh" data-lang="both">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>代码对照 TPU v1 论文</title>
+<title>对照论文 · vs. the paper — 迷你 TPU / Mini TPU</title>
+<meta name="description" content="迷你 TPU 的每个模块对照 TPU v1 论文（ISCA 2017），附代码行号。Every module of the mini TPU against the TPU v1 paper (ISCA 2017), with code line numbers.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@800&family=Red+Hat+Text:wght@400;600&family=Red+Hat+Mono&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script src="lang.js"></script>
 </head>
 <body>
 <section class="band"><div class="wrap">
-  <nav><a href="index.html">总览</a><a href="reality.html">有多快</a><a href="paper.html" aria-current="page">对照论文</a><a href="roadmap.html">改进规划</a></nav>
-  <h1 style="margin-top:18px">每个模块对照 TPU v1 论文：结构照搬，规模缩小 256 倍，有三处做法不同</h1>
-  <p>论文：Jouppi et al., <i>In-Datacenter Performance Analysis of a Tensor Processing Unit</i>, ISCA 2017。下面每一节先写论文怎么做，再写这里怎么做、代码在哪一行、哪里不一样。行号对应当前仓库。</p>
-  <p>本项目只实现 TPU v1 的推理架构：int8 乘法、int32 累加、权重驻留的脉动阵列、由主机送指令。训练（bfloat16、反向传播、优化器）是 TPU v2 才有的能力，不在范围内。</p>
-  <p class="mute"><span class="tag">照做</span>思路一致 <span class="tag diff">不同</span>做法不同 <span class="tag no">没做</span>论文有、这里没有</p>
+  <nav><a href="index.html"><span class="zh">总览</span><span class="en">Overview</span></a><a href="reality.html"><span class="zh">有多快</span><span class="en">How fast</span></a><a href="paper.html" aria-current="page"><span class="zh">对照论文</span><span class="en">vs. the paper</span></a><a href="story.html"><span class="zh">制作记</span><span class="en">Making of</span></a><a href="roadmap.html"><span class="zh">改进规划</span><span class="en">Roadmap</span></a></nav>
+  <h1 style="margin-top:18px"><span class="zh">每个模块对照 TPU v1 论文：结构照搬，规模缩小 256 倍，有三处做法不同</span><span class="en">Every module against the TPU v1 paper: same structure, 256× smaller, three things done differently</span></h1>
+  <p class="zh">论文：Jouppi et al., <i>In-Datacenter Performance Analysis of a Tensor Processing Unit</i>, ISCA 2017。下面每一节先写论文怎么做，再写这里怎么做、代码在哪一行、哪里不一样。行号对应当前仓库。</p>
+  <p class="en" lang="en">Paper: Jouppi et al., <i>In-Datacenter Performance Analysis of a Tensor Processing Unit</i>, ISCA 2017. Each section says what the paper does, then what this project does, which lines of code do it, and where it differs. Line numbers match the current repository.</p>
+  <p class="zh">本项目只实现 TPU v1 的推理架构：int8 乘法、int32 累加、权重驻留的脉动阵列、由主机送指令。训练（bfloat16、反向传播、优化器）是 TPU v2 才有的能力，不在范围内。</p>
+  <p class="en" lang="en">This project implements only TPU v1's inference architecture: int8 multiplies, int32 accumulation, a weight-stationary systolic array, instructions sent by the host. Training (bfloat16, backpropagation, optimizers) arrived with TPU v2 and is out of scope.</p>
+  <p class="mute inl"><span class="tag"><span class="zh">照做</span><span class="en">same</span></span><span class="zh">思路一致</span><span class="en">same idea</span>　<span class="tag diff"><span class="zh">不同</span><span class="en">different</span></span><span class="zh">做法不同</span><span class="en">done differently</span>　<span class="tag no"><span class="zh">没做</span><span class="en">not done</span></span><span class="zh">论文有、这里没有</span><span class="en">in the paper, not here</span></p>
 
   <div class="scroll" style="margin-top:22px"><table>
-    <tr><th>部件</th><th>TPU v1</th><th>迷你 TPU</th><th>比例</th></tr>
-    <tr><td>矩阵单元</td><td>256×256 个 8 位乘加，700 MHz</td><td>16×16，按 150 MHz 估算</td><td class="n">1/256</td></tr>
-    <tr><td>峰值</td><td>92 TOPS</td><td>77 GOPS</td><td class="n">约 1/1200</td></tr>
-    <tr><td>统一缓冲区</td><td>24 MiB</td><td>256 KB</td><td class="n">1/96</td></tr>
-    <tr><td>累加器</td><td>4096 × 256 × 32 位 = 4 MiB</td><td>512 × 16 × 32 位 = 32 KB</td><td class="n">1/128</td></tr>
-    <tr><td>权重存储</td><td>8 GiB DDR3，约 34 GB/s</td><td>8 MB，每周期 16 字节（150 MHz 下 2.4 GB/s）</td><td class="n">带宽约 1/14</td></tr>
-    <tr><td>一块权重</td><td>256×256 = 64 KiB，移入要 256 个周期</td><td>16×16 = 256 B，移入要 16 个周期</td><td class="n">1/256</td></tr>
-    <tr><td>拐点（乘加/每字节权重）</td><td>约 1350</td><td>约 16（实测 32 起吃满）</td><td class="n"></td></tr>
+    <tr><th><span class="zh">部件</span><span class="en">Part</span></th><th>TPU v1</th><th><span class="zh">迷你 TPU</span><span class="en">Mini TPU</span></th><th><span class="zh">比例</span><span class="en">Ratio</span></th></tr>
+    <tr><td><span class="zh">矩阵单元</span><span class="en">Matrix unit</span></td><td><span class="zh">256×256 个 8 位乘加，700 MHz</span><span class="en">256×256 8-bit MACs, 700 MHz</span></td><td><span class="zh">16×16，按 150 MHz 估算</span><span class="en">16×16, assumed 150 MHz</span></td><td class="n">1/256</td></tr>
+    <tr><td><span class="zh">峰值</span><span class="en">Peak</span></td><td>92 TOPS</td><td>77 GOPS</td><td class="n"><span class="zh">约 1/1200</span><span class="en">~1/1200</span></td></tr>
+    <tr><td><span class="zh">统一缓冲区</span><span class="en">Unified buffer</span></td><td>24 MiB</td><td>256 KB</td><td class="n">1/96</td></tr>
+    <tr><td><span class="zh">累加器</span><span class="en">Accumulators</span></td><td>4096 × 256 × 32 bit = 4 MiB</td><td>512 × 16 × 32 bit = 32 KB</td><td class="n">1/128</td></tr>
+    <tr><td><span class="zh">权重存储</span><span class="en">Weight memory</span></td><td><span class="zh">8 GiB DDR3，约 34 GB/s</span><span class="en">8 GiB DDR3, ~34 GB/s</span></td><td><span class="zh">8 MB，每周期 16 字节（150 MHz 下 2.4 GB/s）</span><span class="en">8 MB, 16 bytes per cycle (2.4 GB/s at 150 MHz)</span></td><td class="n"><span class="zh">带宽约 1/14</span><span class="en">bandwidth ~1/14</span></td></tr>
+    <tr><td><span class="zh">一块权重</span><span class="en">One weight tile</span></td><td><span class="zh">256×256 = 64 KiB，移入要 256 个周期</span><span class="en">256×256 = 64 KiB, 256 cycles to shift in</span></td><td><span class="zh">16×16 = 256 B，移入要 16 个周期</span><span class="en">16×16 = 256 B, 16 cycles to shift in</span></td><td class="n">1/256</td></tr>
+    <tr><td><span class="zh">拐点（乘加/每字节权重）</span><span class="en">Ridge point (MACs per weight byte)</span></td><td><span class="zh">约 1350</span><span class="en">~1,350</span></td><td><span class="zh">约 16（实测 32 起吃满）</span><span class="en">~16 (measured: saturated from 32)</span></td><td class="n"></td></tr>
   </table></div>
 
   <div class="unit">
     <div>
-      <h2>1. 矩阵单元与处理单元</h2>
-      <p><span class="tag">照做</span>论文的矩阵单元是脉动阵列：权重从上方装入并停留，数据从左边进入，部分和向下流，整块阵列像一道斜着推进的波前。每个周期输出一行 256 个部分和。</p>
-      <p>这里每个处理单元每周期做一次 <code>p_out = p_in + a × w</code>，激活值右移一格，部分和下移一格。乘积是 16 位，要先做符号扩展再加到 32 位的部分和上；测试时故意把符号扩展删掉，随机测试立刻报错。</p>
-      <p><span class="tag diff">不同</span>权重切换的方式。论文说权重是双缓冲的，新一块在后台移入。这里每格有两组权重 <code>w0/w1</code> 和一条移位链 <code>wc</code>，激活值带着 1 位 <code>sel</code> 往右走，每格按这一位选用哪组权重，所以新旧两块权重可以同时在阵列里工作。</p>
+      <h2><span class="zh">1. 矩阵单元与处理单元</span><span class="en">1. Matrix unit and processing element</span></h2>
+      <p class="zh"><span class="tag">照做</span>论文的矩阵单元是脉动阵列：权重从上方装入并停留，数据从左边进入，部分和向下流，整块阵列像一道斜着推进的波前。每个周期输出一行 256 个部分和。</p>
+      <p class="en" lang="en"><span class="tag">same</span>The paper's matrix unit is a systolic array: weights load from the top and stay, data enters from the left, partial sums flow down, and the array works like a diagonal wavefront. It produces a row of 256 partial sums per cycle.</p>
+      <p class="zh">这里每个处理单元每周期做一次 <code>p_out = p_in + a × w</code>，激活值右移一格，部分和下移一格。乘积是 16 位，要先做符号扩展再加到 32 位的部分和上；测试时故意把符号扩展删掉，随机测试立刻报错。</p>
+      <p class="en" lang="en">Here each processing element computes <code>p_out = p_in + a × w</code> every cycle, passing the activation right and the partial sum down. The product is 16 bits and must be sign-extended before it's added to the 32-bit partial sum; deleting the sign extension on purpose made the random tests fail immediately.</p>
+      <p class="zh"><span class="tag diff">不同</span>权重切换的方式。论文说权重是双缓冲的，新一块在后台移入。这里每格有两组权重 <code>w0/w1</code> 和一条移位链 <code>wc</code>，激活值带着 1 位 <code>sel</code> 往右走，每格按这一位选用哪组权重，所以新旧两块权重可以同时在阵列里工作。</p>
+      <p class="en" lang="en"><span class="tag diff">different</span>How weights switch. The paper says weights are double-buffered, with the next tile shifted in behind. Here each cell has two banks <code>w0/w1</code> and a shift chain <code>wc</code>; activations carry a 1-bit <code>sel</code> as they move right, and each cell uses it to pick the bank, so the old and new tiles can work in the array at the same time.</p>
     </div>
     <div>
       <p class="file">rtl/pe.v:19–32</p>
@@ -40,28 +48,31 @@ wire signed [7:0]  w    = <b>sel_in ? w1 : w0</b>;
 wire signed [15:0] prod = a_in * w;
 
 always @(posedge clk) begin
-    a_out   &lt;= a_in;            // 激活值往右
-    sel_out &lt;= sel_in;          // 权重组标记跟着走
-    p_out   &lt;= <b>p_in + {{16{prod[15]}}, prod}</b>;  // 部分和往下
-    if (shift_w) wc_out &lt;= wc_in;   // 下一块权重沿列移入
+    a_out   &lt;= a_in;            // <span class="zh">激活值往右</span><span class="en">activation moves right</span>
+    sel_out &lt;= sel_in;          // <span class="zh">权重组标记跟着走</span><span class="en">bank tag travels with it</span>
+    p_out   &lt;= <b>p_in + {{16{prod[15]}}, prod}</b>;  // <span class="zh">部分和往下</span><span class="en">partial sum moves down</span>
+    if (shift_w) wc_out &lt;= wc_in;   // <span class="zh">下一块权重沿列移入</span><span class="en">next tile shifts down the column</span>
     if (commit) begin
         if (commit_bank) w1 &lt;= wc_out;
         else             w0 &lt;= wc_out;
     end
 end</pre>
-      <p class="file">rtl/systolic.v:23–40：第 i 行的输入延迟 i 个周期，形成斜着推进的波前。</p>
+      <p class="file"><span class="zh">rtl/systolic.v:23–43：第 i 行的输入延迟 i 个周期，形成斜着推进的波前。</span><span class="en">rtl/systolic.v:23–43: row i's input is delayed i cycles, forming the diagonal wavefront.</span></p>
     </div>
   </div>
 
   <div class="unit">
     <div>
-      <h2>2. 权重装载（Weight FIFO）</h2>
-      <p><span class="tag">照做</span>论文的 <code>Read_Weights</code> 是“发出地址就算完成”的解耦访问：权重从片外 DRAM 进入一个 4 块深的权重 FIFO，再移进矩阵单元，和计算重叠。</p>
-      <p>这里 <code>LOAD_W</code> 同样不阻塞：装载器花 16 个周期从权重存储读出一块、移进移位链，然后等目标那组权重没有激活值在用了，再一个周期整体切换。</p>
-      <p><span class="tag diff">不同</span>只有 1 块的预取深度（移位链本身），没有 4 块深的 FIFO。逐字生成时每块权重只用一次，所以每块要 20.4 个周期（16 个用来装载），这正是论文里多层感知机和 LSTM 受带宽限制的原因，在这里被原样复现了。</p>
+      <h2><span class="zh">2. 权重装载（Weight FIFO）</span><span class="en">2. Weight loading (the weight FIFO)</span></h2>
+      <p class="zh"><span class="tag">照做</span>论文的 <code>Read_Weights</code> 是“发出地址就算完成”的解耦访问：权重从片外 DRAM 进入一个 4 块深的权重 FIFO，再移进矩阵单元，和计算重叠。</p>
+      <p class="en" lang="en"><span class="tag">same</span>The paper's <code>Read_Weights</code> is a decoupled access that completes once the address is sent: weights go from off-chip DRAM into a weight FIFO four tiles deep, then shift into the matrix unit, overlapping with compute.</p>
+      <p class="zh">这里 <code>LOAD_W</code> 同样不阻塞：装载器花 16 个周期从权重存储读出一块、移进移位链，然后等目标那组权重没有激活值在用了，再一个周期整体切换。</p>
+      <p class="en" lang="en">Here <code>LOAD_W</code> doesn't block either: the loader spends 16 cycles reading a tile from weight memory into the shift chain, waits until no activation is using the target bank, then commits it in one cycle.</p>
+      <p class="zh"><span class="tag diff">不同</span>只有 1 块的预取深度（移位链本身），没有 4 块深的 FIFO。逐字生成时每块权重只用一次，所以每块要 20.4 个周期（16 个用来装载），这正是论文里多层感知机和 LSTM 受带宽限制的原因，在这里被原样复现了。</p>
+      <p class="en" lang="en"><span class="tag diff">different</span>Prefetch is only one tile deep (the shift chain itself), with no four-deep FIFO. In token-by-token generation each tile is used once, so each takes 20.4 cycles (16 of them loading). That is exactly why the paper's MLPs and LSTMs are bandwidth-bound, reproduced here as is.</p>
     </div>
     <div>
-      <p class="file">rtl/tpu.v:94–106：计分板，决定每条指令什么时候可以发射</p>
+      <p class="file"><span class="zh">rtl/tpu.v:94–105：计分板，决定每条指令什么时候可以发射</span><span class="en">rtl/tpu.v:94–105: the scoreboard that decides when each instruction may issue</span></p>
 <pre>wire loader_idle = !ld_busy &amp;&amp; !ld_rv &amp;&amp; !ld_pend;
 wire bank_free   = (bank_hold[bank_next] == 0) &amp;&amp;
     !((fd_busy || fp_v) &amp;&amp; (fd_busy ? fd_sel : fp_sel) == bank_next);
@@ -71,31 +82,35 @@ wire can_issue =
   (op == LOAD_W) ? (!ld_busy &amp;&amp; !ld_rv &amp;&amp; !ld_pend) :
   (op == MATMUL) ? (loader_idle &amp;&amp; !fd_busy &amp;&amp; !act_busy) :
   (op == ACT)    ? (fd_idle &amp;&amp; drain == 0 &amp;&amp; !act_busy) :
-  (op == HALT)   ? (全部空闲) : 1'b1;</pre>
-      <p class="mute" style="font-size:14px">（为便于阅读，操作码写成了名字，HALT 条件做了缩写。）bank_hold 在最后一个用到某组权重的激活值送入后保持 2N+1 个周期，保证它走出阵列右下角之前不会被覆盖。</p>
+  (op == HALT)   ? (<span class="zh">全部空闲</span><span class="en">all idle</span>) : 1'b1;</pre>
+      <p class="mute zh" style="font-size:14px">（为便于阅读，操作码写成了名字，HALT 条件做了缩写。）bank_hold 在最后一个用到某组权重的激活值送入后保持 2N+1 个周期，保证它走出阵列右下角之前不会被覆盖。</p>
+      <p class="mute en" lang="en" style="font-size:14px">(Opcodes written as names and the HALT condition abbreviated for readability.) bank_hold stays set for 2N+1 cycles after the last activation using a bank enters, so the bank can't be overwritten before that activation leaves the array's bottom-right corner.</p>
     </div>
   </div>
 
   <div class="unit">
     <div>
-      <h2>3. 累加器</h2>
-      <p><span class="tag">照做</span>论文在矩阵单元下方放了 4096 个 256 元素的 32 位累加器。论文的解释：大约要每字节权重做 1350 次运算才能吃满峰值，取整到 2048，再翻倍做双缓冲，就是 4096。</p>
-      <p>这里每列一块独立的 512×32 位存储。因为阵列第 j 列的结果比第 0 列晚 j 个周期出来，地址和“写入还是累加”的控制信号走一条同样错开的延迟线（rtl/tpu.v:125–141），这样每一列自己对齐，不需要额外的整理电路。</p>
-      <p><span class="tag diff">不同</span>论文没有讲累加器读-改-写的冒险。这里存储是同步读（为了能用 FPGA 的块存储），读和写差一个周期，所以加了一条旁路：上一周期刚写的行如果马上又要读，直接拿正在写的值。</p>
+      <h2><span class="zh">3. 累加器</span><span class="en">3. Accumulators</span></h2>
+      <p class="zh"><span class="tag">照做</span>论文在矩阵单元下方放了 4096 个 256 元素的 32 位累加器。论文的解释：大约要每字节权重做 1350 次运算才能吃满峰值，取整到 2048，再翻倍做双缓冲，就是 4096。</p>
+      <p class="en" lang="en"><span class="tag">same</span>The paper puts 4,096 accumulators of 256 32-bit elements below the matrix unit. Its reasoning: reaching peak takes about 1,350 operations per weight byte; round up to 2,048 and double it for double buffering, giving 4,096.</p>
+      <p class="zh">这里每列一块独立的 512×32 位存储。因为阵列第 j 列的结果比第 0 列晚 j 个周期出来，地址和“写入还是累加”的控制信号走一条同样错开的延迟线（rtl/tpu.v:125–141），这样每一列自己对齐，不需要额外的整理电路。</p>
+      <p class="en" lang="en">Here each column has its own 512×32-bit memory. Because column j's result emerges j cycles after column 0's, the address and the write-or-accumulate control travel a delay line with the same skew (rtl/tpu.v:125–141), so each column aligns itself and no de-skew circuitry is needed.</p>
+      <p class="zh"><span class="tag diff">不同</span>论文没有讲累加器读-改-写的冒险。这里存储是同步读（为了能用 FPGA 的块存储），读和写差一个周期，所以加了一条旁路：上一周期刚写的行如果马上又要读，直接拿正在写的值。</p>
+      <p class="en" lang="en"><span class="tag diff">different</span>The paper doesn't discuss the accumulator's read-modify-write hazard. Here the memories read synchronously (so FPGA block RAM can be used), and reads and writes are a cycle apart, so there's a bypass: if the row written last cycle is read right away, the value being written is used.</p>
     </div>
     <div>
       <p class="file">rtl/accum.v:26–34</p>
 <pre>wire [31:0] wdat = (s1_acc ? rd : 32'd0) + s1_p;
 wire [AW-1:0] ra = rd_en ? rd_addr : a_in;
 always @(posedge clk) begin
-    rd   &lt;= <b>(s1_v &amp;&amp; s1_a == ra) ? wdat : mem[ra]</b>;  // 旁路
+    rd   &lt;= <b>(s1_v &amp;&amp; s1_a == ra) ? wdat : mem[ra]</b>;  // <span class="zh">旁路</span><span class="en">bypass</span>
     s1_v &lt;= mm_valid[j];
     s1_a &lt;= a_in;
     s1_acc &lt;= mm_accum[j];
     s1_p &lt;= p_bot[j*32 +: 32];
-    if (s1_v) mem[s1_a] &lt;= wdat;     // 第二级写回
+    if (s1_v) mem[s1_a] &lt;= wdat;     // <span class="zh">第二级写回</span><span class="en">stage-2 write-back</span>
 end</pre>
-      <p class="file">rtl/tpu.v:138–140：第 j 列从延迟线的第 N−1+j 级取控制信号</p>
+      <p class="file"><span class="zh">rtl/tpu.v:138–140：第 j 列从延迟线的第 N−1+j 级取控制信号</span><span class="en">rtl/tpu.v:138–140: column j takes its control from stage N−1+j of the delay line</span></p>
 <pre>assign mm_valid[g] = tok[N-1+g][TW-1];
 assign mm_addr[g*AW +: AW] = tok[N-1+g][AW-1:0];</pre>
     </div>
@@ -103,10 +118,13 @@ assign mm_addr[g*AW +: AW] = tok[N-1+g][AW-1:0];</pre>
 
   <div class="unit">
     <div>
-      <h2>4. 激活单元</h2>
-      <p><span class="tag diff">不同</span>论文的激活流水线做非线性函数（ReLU、sigmoid 等）和池化。这里做的是整数推理必需的重新量化：加偏置、乘一个 31 位定点乘数、带舍入右移、可选 ReLU、截断到 int8，每列各有自己的乘数和移位量。做法和 TFLite/gemmlowp 相同（Jacob et al., CVPR 2018）。</p>
-      <p>舍入右移的写法是：先右移 sh−1 位，加 1，再右移 1 位，结果和“加 2<sup>sh−1</sup> 再右移”完全相同，但中间值一直不超过 64 位。黄金模型（golden/golden.py:25）用 Python 任意精度整数算同一个公式，两边逐位比对。</p>
-      <p><span class="tag no">没做</span>池化、sigmoid/tanh。这个 GPT 只需要 ReLU。</p>
+      <h2><span class="zh">4. 激活单元</span><span class="en">4. Activation unit</span></h2>
+      <p class="zh"><span class="tag diff">不同</span>论文的激活流水线做非线性函数（ReLU、sigmoid 等）和池化。这里做的是整数推理必需的重新量化：加偏置、乘一个 31 位定点乘数、带舍入右移、可选 ReLU、截断到 int8，每列各有自己的乘数和移位量。做法和 TFLite/gemmlowp 相同（Jacob et al., CVPR 2018）。</p>
+      <p class="en" lang="en"><span class="tag diff">different</span>The paper's activation pipeline applies nonlinearities (ReLU, sigmoid and so on) and pooling. This one does the requantization integer inference needs: add bias, multiply by a 31-bit fixed-point multiplier, shift right with rounding, optional ReLU, saturate to int8, with a multiplier and shift per column. The method is TFLite/gemmlowp's (Jacob et al., CVPR 2018).</p>
+      <p class="zh">舍入右移的写法是：先右移 sh−1 位，加 1，再右移 1 位，结果和“加 2<sup>sh−1</sup> 再右移”完全相同，但中间值一直不超过 64 位。黄金模型（golden/golden.py:25）用 Python 任意精度整数算同一个公式，两边逐位比对。</p>
+      <p class="en" lang="en">The rounding shift is written as: shift right by sh−1, add 1, shift right by 1. That equals "add 2<sup>sh−1</sup>, then shift" exactly while keeping intermediates within 64 bits. The golden model (golden/golden.py:25) evaluates the same formula with Python's arbitrary-precision integers, and the two are compared bit for bit.</p>
+      <p class="zh"><span class="tag no">没做</span>池化、sigmoid/tanh。这个 GPT 只需要 ReLU。</p>
+      <p class="en" lang="en"><span class="tag no">not done</span>Pooling, sigmoid/tanh. This GPT only needs ReLU.</p>
     </div>
     <div>
       <p class="file">rtl/act.v:73–79</p>
@@ -117,20 +135,24 @@ assign mm_addr[g*AW +: AW] = tok[N-1+g][AW-1:0];</pre>
         rshift_round = <b>(q + 64'sd1) &gt;&gt;&gt; 1</b>;
     end
 endfunction</pre>
-      <p class="file">rtl/act.v:58–69：四级流水：读累加器 → 加偏置（33 位）→ 乘法（64 位）→ 移位、ReLU、截断 → 写统一缓冲区</p>
+      <p class="file"><span class="zh">rtl/act.v:42–71：四级流水：读累加器 → 加偏置（33 位）→ 乘法（64 位）→ 移位、ReLU、截断 → 写统一缓冲区</span><span class="en">rtl/act.v:42–71: four stages: read accumulator → add bias (33-bit) → multiply (64-bit) → shift, ReLU, saturate → write unified buffer</span></p>
     </div>
   </div>
 
   <div class="unit">
     <div>
-      <h2>5. 指令和主机</h2>
-      <p><span class="tag">照做</span>论文的 TPU 是挂在 PCIe 上的协处理器，指令由主机送进来，不自己取指。指令是 CISC 风格，大约十几条，关键的五条是 <code>Read_Host_Memory</code>、<code>Read_Weights</code>、<code>MatrixMultiply/Convolve</code>、<code>Activate</code>、<code>Write_Host_Memory</code>，平均每条 10–20 个周期，用 4 级流水线让不同指令重叠。</p>
-      <p>这里有 <code>LOAD_W</code>、<code>MATMUL</code>、<code>ACT</code>、<code>HALT</code> 四条，控制器每周期最多发射一条，装载、送数、激活三个部件并行。</p>
-      <p><span class="tag diff">不同</span>粒度差很多。论文一条 <code>MatrixMultiply</code> 处理 B×256 的输入乘 256×256 权重，跑 B 个周期；这里一条 <code>MATMUL</code> 只对一块 16×16 权重。生成一个字符要 2 万多块权重，就是 4 万多条指令，指令存储放不下，每个字符都要从主机重发，一共 330 KB。这是现在上板最大的问题（见<a href="reality.html">有多快</a>）。</p>
-      <p><span class="tag diff">不同</span><code>Read_Host_Memory</code>/<code>Write_Host_Memory</code> 没有做成指令，主机在芯片空闲时直接通过总线读写统一缓冲区和累加器（sim/device.py）。</p>
+      <h2><span class="zh">5. 指令和主机</span><span class="en">5. Instructions and the host</span></h2>
+      <p class="zh"><span class="tag">照做</span>论文的 TPU 是挂在 PCIe 上的协处理器，指令由主机送进来，不自己取指。指令是 CISC 风格，大约十几条，关键的五条是 <code>Read_Host_Memory</code>、<code>Read_Weights</code>、<code>MatrixMultiply/Convolve</code>、<code>Activate</code>、<code>Write_Host_Memory</code>，平均每条 10–20 个周期，用 4 级流水线让不同指令重叠。</p>
+      <p class="en" lang="en"><span class="tag">same</span>The paper's TPU is a coprocessor on PCIe; the host sends instructions and it fetches none itself. The instructions are CISC-style, about a dozen, with five key ones: <code>Read_Host_Memory</code>, <code>Read_Weights</code>, <code>MatrixMultiply/Convolve</code>, <code>Activate</code>, <code>Write_Host_Memory</code>. They average 10–20 cycles each, overlapped by a four-stage pipeline.</p>
+      <p class="zh">这里有 <code>LOAD_W</code>、<code>MATMUL</code>、<code>ACT</code>、<code>HALT</code> 四条，控制器每周期最多发射一条，装载、送数、激活三个部件并行。</p>
+      <p class="en" lang="en">Here there are four: <code>LOAD_W</code>, <code>MATMUL</code>, <code>ACT</code>, <code>HALT</code>. The controller issues at most one per cycle, and the loader, feeder and activation unit run in parallel.</p>
+      <p class="zh"><span class="tag diff">不同</span>粒度差很多。论文一条 <code>MatrixMultiply</code> 处理 B×256 的输入乘 256×256 权重，跑 B 个周期；这里一条 <code>MATMUL</code> 只对一块 16×16 权重。生成一个字符要 2 万多块权重，就是 4 万多条指令，指令存储放不下，每个字符都要从主机重发，一共 330 KB。这是现在上板最大的问题（见<a href="reality.html">有多快</a>）。</p>
+      <p class="en" lang="en"><span class="tag diff">different</span>The granularity is far apart. One paper <code>MatrixMultiply</code> takes a B×256 input against 256×256 weights and runs B cycles; one <code>MATMUL</code> here covers a single 16×16 tile. A character needs over 20,000 tiles, i.e. over 40,000 instructions, which don't fit in instruction memory and are re-sent from the host for every character: 330 KB in all. It is the biggest obstacle to running on a board today (see <a href="reality.html">How fast</a>).</p>
+      <p class="zh"><span class="tag diff">不同</span><code>Read_Host_Memory</code>/<code>Write_Host_Memory</code> 没有做成指令，主机在芯片空闲时直接通过总线读写统一缓冲区和累加器（sim/device.py）。</p>
+      <p class="en" lang="en"><span class="tag diff">different</span><code>Read_Host_Memory</code>/<code>Write_Host_Memory</code> are not instructions; the host reads and writes the unified buffer and accumulators over a bus while the chip is idle (sim/device.py).</p>
     </div>
     <div>
-      <p class="file">compiler/gemm.py:56–66：一个线性层被拆成“装一块权重、算一块”的循环</p>
+      <p class="file"><span class="zh">compiler/gemm.py:57–66：一个线性层被拆成“装一块权重、算一块”的循环</span><span class="en">compiler/gemm.py:57–66: a linear layer becomes a "load one tile, compute one tile" loop</span></p>
 <pre>for p0 in range(0, len(nbs), per_pass):
     blocks = nbs[p0:p0 + per_pass]
     for i, nb in enumerate(blocks):
@@ -140,65 +162,70 @@ endfunction</pre>
     if out_int8 is not None:
         for i, nb in enumerate(blocks):
             cur.append(<b>isa.act</b>(i*M, M, ub_out + nb*M, pram_base + nb, relu))</pre>
-      <p class="file">compiler/isa.py：64 位指令 op[63:60] flags[59:56] f1[55:36] f2[35:24] f3[23:12] f4[11:0]</p>
+      <p class="file"><span class="zh">compiler/isa.py：64 位指令 op[63:60] flags[59:56] f1[55:36] f2[35:24] f3[23:12] f4[11:0]</span><span class="en">compiler/isa.py: 64-bit instructions op[63:60] flags[59:56] f1[55:36] f2[35:24] f3[23:12] f4[11:0]</span></p>
     </div>
   </div>
 
   <div class="unit">
     <div>
-      <h2>6. 软件和工作负载</h2>
-      <p><span class="tag">照做</span>论文的软件栈在第一次运行模型时编译、缓存程序，并把权重写进权重存储。这里 sim/runtime.py 做同样的事：权重一次性上传，线性层的程序按形状缓存。</p>
-      <p><span class="tag">照做</span>论文最重要的结论：六个线上应用里，多层感知机和 LSTM 受内存带宽限制，卷积网络才受算力限制；论文也提到，把内存换成带宽更高的 GDDR5，比加大阵列更有用。这里逐字生成就是这种情况，批量预填充则对应卷积网络那一类（实测见<a href="reality.html">有多快</a>的屋顶线图）。</p>
-      <p><span class="tag diff">不同</span>论文强调延迟限制了批大小（线上服务有响应时间要求）。这里的演示一次只生成一条文字，批大小就是 1。</p>
+      <h2><span class="zh">6. 软件和工作负载</span><span class="en">6. Software and workloads</span></h2>
+      <p class="zh"><span class="tag">照做</span>论文的软件栈在第一次运行模型时编译、缓存程序，并把权重写进权重存储。这里 sim/runtime.py 做同样的事：权重一次性上传，线性层的程序按形状缓存。</p>
+      <p class="en" lang="en"><span class="tag">same</span>The paper's software stack compiles and caches the program the first time a model runs and writes the weights into weight memory. sim/runtime.py does the same: weights are uploaded once, and linear-layer programs are cached by shape.</p>
+      <p class="zh"><span class="tag">照做</span>论文最重要的结论：六个线上应用里，多层感知机和 LSTM 受内存带宽限制，卷积网络才受算力限制；论文也提到，把内存换成带宽更高的 GDDR5，比加大阵列更有用。这里逐字生成就是这种情况，批量预填充则对应卷积网络那一类（实测见<a href="reality.html">有多快</a>的屋顶线图）。</p>
+      <p class="en" lang="en"><span class="tag">same</span>The paper's central finding: of six production workloads, the MLPs and LSTMs are limited by memory bandwidth and only the CNNs by compute; it also notes that higher-bandwidth GDDR5 memory would help more than a bigger array. Token-by-token generation here is the first case, and batched prefill the CNN-like second (measured in the roofline on <a href="reality.html">How fast</a>).</p>
+      <p class="zh"><span class="tag diff">不同</span>论文强调延迟限制了批大小（线上服务有响应时间要求）。这里的演示一次只生成一条文字，批大小就是 1。</p>
+      <p class="en" lang="en"><span class="tag diff">different</span>The paper stresses that latency limits the batch size (production services have response-time targets). The demo here generates one text at a time, so the batch size is 1.</p>
     </div>
     <div>
-      <p class="file">models/gpt.py:125–163：一层 Transformer 在 TPU 上的数据流</p>
-<pre>qkv = rt.gemm(rt.put(x_q), Wqkv, Qqkv)    # 片上重新量化成 int8
-rt.update_weight(K[h], ..., k.T)          # KV 缓存写进权重存储
-sc  = rt.gemm(rt.put(q_h), K[h])          # q·Kᵀ：K 当作权重
-a   = softmax(sc)                         # 主机
+      <p class="file"><span class="zh">models/gpt.py:125–166：一层 Transformer 在 TPU 上的数据流</span><span class="en">models/gpt.py:125–166: one Transformer layer's dataflow on the TPU</span></p>
+<pre>qkv = rt.gemm(rt.put(x_q), Wqkv, Qqkv)    # <span class="zh">片上重新量化成 int8</span><span class="en">requantized to int8 on chip</span>
+rt.update_weight(K[h], ..., k.T)          # <span class="zh">KV 缓存写进权重存储</span><span class="en">KV cache written to weight memory</span>
+sc  = rt.gemm(rt.put(q_h), K[h])          # <span class="zh">q·Kᵀ：K 当作权重</span><span class="en">q·Kᵀ: K used as weights</span>
+a   = softmax(sc)                         # <span class="zh">主机</span><span class="en">host</span>
 pv  = rt.gemm(rt.put(a_q), V[h])          # p·V
-acc = rt.gemm(rt.put(o_q), Wproj)         # 主机加残差
-hid = rt.gemm(rt.put(h_q), W1, Q1, relu=True)  # ReLU+量化在片上
-acc = rt.gemm(<b>hid</b>, W2)                    # 隐层不离开芯片</pre>
-      <p class="mute" style="font-size:14px">（摘要，省略了缩放和循环。）</p>
+acc = rt.gemm(rt.put(o_q), Wproj)         # <span class="zh">主机加残差</span><span class="en">residual added on host</span>
+hid = rt.gemm(rt.put(h_q), W1, Q1, relu=True)  # <span class="zh">ReLU+量化在片上</span><span class="en">ReLU + requant on chip</span>
+acc = rt.gemm(<b>hid</b>, W2)                    # <span class="zh">隐层不离开芯片</span><span class="en">hidden layer stays on chip</span></pre>
+      <p class="mute zh" style="font-size:14px">（摘要，省略了缩放和循环。）</p>
+      <p class="mute en" lang="en" style="font-size:14px">(Condensed; scaling and loops omitted.)</p>
     </div>
   </div>
+
   <div class="unit" style="display:block">
-    <h2>参考文献</h2>
-    <h3 style="margin-top:18px">本项目实现的对象：TPU v1</h3>
+    <h2><span class="zh">参考文献</span><span class="en">References</span></h2>
+    <h3 style="margin-top:18px"><span class="zh">本项目实现的对象：TPU v1</span><span class="en">What this project implements: TPU v1</span></h3>
     <ol class="refs">
-      <li><a href="https://arxiv.org/abs/1704.04760">N. P. Jouppi, C. Young, N. Patil, D. Patterson, et al. “In-Datacenter Performance Analysis of a Tensor Processing Unit.” ISCA 2017, pp. 1–12.</a><br><span class="mute">整个架构的蓝本：矩阵单元、权重 FIFO、统一缓冲区、累加器、激活流水线、CISC 指令、屋顶线分析。docs/paper.html 逐模块对照的就是这篇。</span></li>
+      <li><a href="https://arxiv.org/abs/1704.04760">N. P. Jouppi, C. Young, N. Patil, D. Patterson, et al. “In-Datacenter Performance Analysis of a Tensor Processing Unit.” ISCA 2017, pp. 1–12.</a><br><span class="mute zh">整个架构的蓝本：矩阵单元、权重 FIFO、统一缓冲区、累加器、激活流水线、CISC 指令、屋顶线分析。本页逐模块对照的就是这篇。</span><span class="mute en">The blueprint for the whole architecture: matrix unit, weight FIFO, unified buffer, accumulators, activation pipeline, CISC instructions, roofline analysis. This page compares against it module by module.</span></li>
     </ol>
-    <h3 style="margin-top:18px">脉动阵列和数据流</h3>
+    <h3 style="margin-top:18px"><span class="zh">脉动阵列和数据流</span><span class="en">Systolic arrays and dataflow</span></h3>
     <ol class="refs">
-      <li><a href="https://doi.org/10.1109/MC.1982.1653825">H. T. Kung. “Why Systolic Architectures?” IEEE Computer 15(1), pp. 37–46, 1982.</a><br><span class="mute">脉动阵列的原始思路：数据在相邻单元间有节奏地流动，一次读取多次使用。</span></li>
-      <li><a href="https://doi.org/10.1109/ISCA.2016.40">Y.-H. Chen, J. Emer, V. Sze. “Eyeriss: A Spatial Architecture for Energy-Efficient Dataflow for Convolutional Neural Networks.” ISCA 2016.</a><br><span class="mute">“权重驻留（weight stationary）”等数据流分类的出处。</span></li>
-      <li><a href="https://arxiv.org/abs/1703.09039">V. Sze, Y.-H. Chen, T.-J. Yang, J. Emer. “Efficient Processing of Deep Neural Networks: A Tutorial and Survey.” Proceedings of the IEEE 105(12), pp. 2295–2329, 2017；同名教材，Morgan &amp; Claypool, 2020。</a><br><span class="mute">神经网络加速器的系统教材。</span></li>
+      <li><a href="https://doi.org/10.1109/MC.1982.1653825">H. T. Kung. “Why Systolic Architectures?” IEEE Computer 15(1), pp. 37–46, 1982.</a><br><span class="mute zh">脉动阵列的原始思路：数据在相邻单元间有节奏地流动，一次读取多次使用。</span><span class="mute en">The original systolic idea: data pulses rhythmically between neighboring cells, read once and used many times.</span></li>
+      <li><a href="https://doi.org/10.1109/ISCA.2016.40">Y.-H. Chen, J. Emer, V. Sze. “Eyeriss: A Spatial Architecture for Energy-Efficient Dataflow for Convolutional Neural Networks.” ISCA 2016.</a><br><span class="mute zh">“权重驻留（weight stationary）”等数据流分类的出处。</span><span class="mute en">Source of the dataflow taxonomy, including "weight stationary".</span></li>
+      <li><a href="https://arxiv.org/abs/1703.09039">V. Sze, Y.-H. Chen, T.-J. Yang, J. Emer. “Efficient Processing of Deep Neural Networks: A Tutorial and Survey.” Proceedings of the IEEE 105(12), pp. 2295–2329, 2017; Morgan &amp; Claypool, 2020.</a><br><span class="mute zh">神经网络加速器的系统教材（同名综述和书）。</span><span class="mute en">The standard tutorial on neural-network accelerators (survey and book of the same name).</span></li>
     </ol>
-    <h3 style="margin-top:18px">量化和性能分析</h3>
+    <h3 style="margin-top:18px"><span class="zh">量化和性能分析</span><span class="en">Quantization and performance analysis</span></h3>
     <ol class="refs">
-      <li><a href="https://arxiv.org/abs/1712.05877">B. Jacob, S. Kligys, B. Chen, M. Zhu, M. Tang, A. Howard, H. Adam, D. Kalenichenko. “Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference.” CVPR 2018.</a><br><span class="mute">int8 对称量化和“定点乘数 + 舍入右移”的重新量化方法，golden/golden.py 和 rtl/act.v 照此实现。</span></li>
-      <li><a href="https://doi.org/10.1145/1498765.1498785">S. Williams, A. Waterman, D. Patterson. “Roofline: An Insightful Visual Performance Model for Multicore Architectures.” Communications of the ACM 52(4), pp. 65–76, 2009.</a><br><span class="mute">屋顶线模型，docs/reality.html 的屋顶线图用的就是它（TPU v1 论文也用它分析）。</span></li>
+      <li><a href="https://arxiv.org/abs/1712.05877">B. Jacob, S. Kligys, B. Chen, M. Zhu, M. Tang, A. Howard, H. Adam, D. Kalenichenko. “Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference.” CVPR 2018.</a><br><span class="mute zh">int8 对称量化和“定点乘数 + 舍入右移”的重新量化方法，golden/golden.py 和 rtl/act.v 照此实现。</span><span class="mute en">Symmetric int8 quantization and the "fixed-point multiplier + rounding shift" requantization implemented in golden/golden.py and rtl/act.v.</span></li>
+      <li><a href="https://doi.org/10.1145/1498765.1498785">S. Williams, A. Waterman, D. Patterson. “Roofline: An Insightful Visual Performance Model for Multicore Architectures.” Communications of the ACM 52(4), pp. 65–76, 2009.</a><br><span class="mute zh">屋顶线模型，“有多快”页的屋顶线图用的就是它（TPU v1 论文也用它分析）。</span><span class="mute en">The roofline model behind the chart on How fast (the TPU v1 paper uses it too).</span></li>
     </ol>
-    <h3 style="margin-top:18px">跑的模型</h3>
+    <h3 style="margin-top:18px"><span class="zh">跑的模型</span><span class="en">The model it runs</span></h3>
     <ol class="refs">
-      <li><a href="https://arxiv.org/abs/1706.03762">A. Vaswani et al. “Attention Is All You Need.” NeurIPS 2017.</a><br><span class="mute">Transformer 结构。</span></li>
-      <li><a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf">A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever. “Language Models are Unsupervised Multitask Learners.” OpenAI, 2019.</a><br><span class="mute">GPT-2，本项目的 GPT 是它的极小字符级版本；规划 R6 的目标模型。</span></li>
-      <li><a href="https://github.com/karpathy/nanoGPT">A. Karpathy. char-rnn（Tiny Shakespeare 数据集）与 nanoGPT。</a><br><span class="mute">训练数据来源；nanoGPT 在同一数据上的验证集 loss（约 1.47）作为对照。</span></li>
+      <li><a href="https://arxiv.org/abs/1706.03762">A. Vaswani et al. “Attention Is All You Need.” NeurIPS 2017.</a><br><span class="mute zh">Transformer 结构。</span><span class="mute en">The Transformer architecture.</span></li>
+      <li><a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf">A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever. “Language Models are Unsupervised Multitask Learners.” OpenAI, 2019.</a><br><span class="mute zh">GPT-2，本项目的 GPT 是它的极小字符级版本；规划 R6 的目标模型。</span><span class="mute en">GPT-2; this project's GPT is a tiny character-level version of it, and GPT-2 small is roadmap stage R6's target.</span></li>
+      <li><a href="https://github.com/karpathy/nanoGPT">A. Karpathy. char-rnn (Tiny Shakespeare) and nanoGPT.</a><br><span class="mute zh">训练数据来源；nanoGPT 在同一数据上的验证集 loss（约 1.47）作为对照。</span><span class="mute en">Source of the training data; nanoGPT's validation loss on the same data (~1.47) is the reference point.</span></li>
     </ol>
-    <h3 style="margin-top:18px">范围之外：TPU 后来怎么支持训练</h3>
+    <h3 style="margin-top:18px"><span class="zh">范围之外：TPU 后来怎么支持训练</span><span class="en">Out of scope: how later TPUs added training</span></h3>
     <ol class="refs">
-      <li><a href="https://doi.org/10.1145/3360307">N. P. Jouppi, D. H. Yoon, G. Kurian, S. Li, N. Patil, J. Laudon, C. Young, D. Patterson. “A Domain-Specific Supercomputer for Training Deep Neural Networks.” Communications of the ACM 63(7), pp. 67–78, 2020.</a><br><span class="mute">TPU v2/v3：bfloat16 矩阵单元、高带宽内存、向量单元，训练能力从这一代开始。</span></li>
-      <li><a href="https://doi.org/10.1109/MM.2021.3058217">T. Norrie, N. Patil, D. H. Yoon, G. Kurian, S. Li, J. Laudon, C. Young, N. Jouppi, D. Patterson. “The Design Process for Google&#x27;s Training Chips: TPUv2 and TPUv3.” IEEE Micro 41(2), 2021.</a><br><span class="mute">从推理芯片改成训练芯片时改了什么。</span></li>
-      <li><a href="https://arxiv.org/abs/1905.12322">D. Kalamkar et al. “A Study of BFLOAT16 for Deep Learning Training.” arXiv:1905.12322, 2019.</a><br><span class="mute">为什么训练用 bfloat16 而不是 int8。</span></li>
-      <li><a href="https://doi.org/10.1109/ISCA52012.2021.00010">N. P. Jouppi et al. “Ten Lessons From Three Generations Shaped Google&#x27;s TPUv4i.” ISCA 2021.</a><br><span class="mute">三代 TPU 的经验总结，可以对照本项目的“残酷”结论读。</span></li>
+      <li><a href="https://doi.org/10.1145/3360307">N. P. Jouppi, D. H. Yoon, G. Kurian, S. Li, N. Patil, J. Laudon, C. Young, D. Patterson. “A Domain-Specific Supercomputer for Training Deep Neural Networks.” Communications of the ACM 63(7), pp. 67–78, 2020.</a><br><span class="mute zh">TPU v2/v3：bfloat16 矩阵单元、高带宽内存、向量单元，训练能力从这一代开始。</span><span class="mute en">TPU v2/v3: bfloat16 matrix units, high-bandwidth memory, vector units; training starts with this generation.</span></li>
+      <li><a href="https://doi.org/10.1109/MM.2021.3058217">T. Norrie, N. Patil, D. H. Yoon, G. Kurian, S. Li, J. Laudon, C. Young, N. Jouppi, D. Patterson. “The Design Process for Google&#x27;s Training Chips: TPUv2 and TPUv3.” IEEE Micro 41(2), 2021.</a><br><span class="mute zh">从推理芯片改成训练芯片时改了什么。</span><span class="mute en">What changed when an inference chip became a training chip.</span></li>
+      <li><a href="https://arxiv.org/abs/1905.12322">D. Kalamkar et al. “A Study of BFLOAT16 for Deep Learning Training.” arXiv:1905.12322, 2019.</a><br><span class="mute zh">为什么训练用 bfloat16 而不是 int8。</span><span class="mute en">Why training uses bfloat16 rather than int8.</span></li>
+      <li><a href="https://doi.org/10.1109/ISCA52012.2021.00010">N. P. Jouppi et al. “Ten Lessons From Three Generations Shaped Google&#x27;s TPUv4i.” ISCA 2021.</a><br><span class="mute zh">三代 TPU 的经验总结，可以对照本项目的“有多快”结论读。</span><span class="mute en">Lessons from three TPU generations; worth reading next to this project's How fast findings.</span></li>
     </ol>
-    <h3 style="margin-top:18px">开源参考实现</h3>
+    <h3 style="margin-top:18px"><span class="zh">开源参考实现</span><span class="en">Open-source reference designs</span></h3>
     <ol class="refs">
-      <li><a href="https://arxiv.org/abs/1911.09925">H. Genc et al. “Gemmini: Enabling Systematic Deep-Learning Architecture Evaluation via Full-Stack Integration.” DAC 2021.</a><br><span class="mute">Berkeley 的脉动阵列生成器，结构和本项目最接近的开源实现。</span></li>
-      <li><a href="https://nvdla.org/">NVIDIA Deep Learning Accelerator（NVDLA）。</a><br><span class="mute">NVIDIA 开源的推理加速器。</span></li>
-      <li><a href="https://www.veripool.org/verilator/">Verilator。</a><br><span class="mute">本项目的 RTL 仿真器。</span></li>
+      <li><a href="https://arxiv.org/abs/1911.09925">H. Genc et al. “Gemmini: Enabling Systematic Deep-Learning Architecture Evaluation via Full-Stack Integration.” DAC 2021.</a><br><span class="mute zh">Berkeley 的脉动阵列生成器，结构和本项目最接近的开源实现。</span><span class="mute en">Berkeley's systolic-array generator, the open-source design closest to this one.</span></li>
+      <li><a href="https://nvdla.org/">NVIDIA Deep Learning Accelerator (NVDLA).</a><br><span class="mute zh">NVIDIA 开源的推理加速器。</span><span class="mute en">NVIDIA's open-source inference accelerator.</span></li>
+      <li><a href="https://www.veripool.org/verilator/">Verilator.</a><br><span class="mute zh">本项目的 RTL 仿真器。</span><span class="mute en">The RTL simulator used here.</span></li>
     </ol>
   </div>
 </div></section>

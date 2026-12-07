@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="6" fill="#0b1433"/>
+  <g fill="#26346b">
+    <rect x="5" y="5" width="5" height="5" rx="1"/><rect x="11.5" y="5" width="5" height="5" rx="1"/><rect x="18" y="5" width="5" height="5" rx="1"/>
+    <rect x="5" y="11.5" width="5" height="5" rx="1"/><rect x="11.5" y="11.5" width="5" height="5" rx="1"/><rect x="24.5" y="11.5" width="5" height="5" rx="1"/>
+    <rect x="5" y="18" width="5" height="5" rx="1"/><rect x="18" y="18" width="5" height="5" rx="1"/><rect x="24.5" y="18" width="5" height="5" rx="1"/>
+    <rect x="11.5" y="24.5" width="5" height="5" rx="1"/><rect x="18" y="24.5" width="5" height="5" rx="1"/><rect x="24.5" y="24.5" width="5" height="5" rx="1"/>
+  </g>
+  <g fill="#4fc1c6">
+    <rect x="24.5" y="5" width="5" height="5" rx="1"/><rect x="18" y="11.5" width="5" height="5" rx="1"/>
+    <rect x="11.5" y="18" width="5" height="5" rx="1"/><rect x="5" y="24.5" width="5" height="5" rx="1"/>
+  </g>
+</svg>

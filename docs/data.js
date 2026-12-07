@@ -141,24 +141,28 @@ window.TPU_DATA = {
  "links": [
   {
    "name": "UART 115200 波特",
+   "name_en": "UART 115200 baud",
    "bps": 11520.0,
    "tok_s": 0.0285867623510308,
    "tok_s_noinstr": 0.15741204589342742
   },
   {
    "name": "UART 3 Mbaud",
+   "name_en": "UART 3 Mbaud",
    "bps": 300000.0,
    "tok_s": 0.7429821767095337,
    "tok_s_noinstr": 4.05524914693779
   },
   {
    "name": "USB 2.0（FT232H 一类，约 30 MB/s）",
+   "name_en": "USB 2.0 (FT232H class, ~30 MB/s)",
    "bps": 30000000.0,
    "tok_s": 61.782906399720574,
    "tok_s_noinstr": 192.5901578725721
   },
   {
    "name": "PCIe Gen2 x1（约 400 MB/s）",
+   "name_en": "PCIe Gen2 x1 (~400 MB/s)",
    "bps": 400000000.0,
    "tok_s": 265.86175543199874,
    "tok_s_noinstr": 340.5004903207061

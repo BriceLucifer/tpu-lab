@@ -1,97 +1,128 @@
 <!doctype html>
-<html lang="zh">
+<html lang="zh" data-lang="both">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>迷你 TPU 改进规划</title>
+<title>改进规划 · Roadmap — 迷你 TPU / Mini TPU</title>
+<meta name="description" content="迷你 TPU 按实测瓶颈排的七个改进阶段。Seven improvement stages for the mini TPU, ordered by measured bottleneck.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@800&family=Red+Hat+Text:wght@400;600&family=Red+Hat+Mono&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script src="lang.js"></script>
 </head>
 <body>
 <section class="band"><div class="wrap">
-  <nav><a href="index.html">总览</a><a href="reality.html">有多快</a><a href="paper.html">对照论文</a><a href="roadmap.html" aria-current="page">改进规划</a></nav>
-  <h1 style="margin-top:18px">下一步先砍主机通信，再提利用率，最后才是上板和更大的模型</h1>
-  <p>顺序按实测瓶颈排：现在每个字符要和主机来回传 403 KB，上板后通信比计算慢几十倍，改阵列没有意义。每一步都保留原来的规矩：硬件输出和黄金模型逐位一致，做到检查点就停下汇报。</p>
+  <nav><a href="index.html"><span class="zh">总览</span><span class="en">Overview</span></a><a href="reality.html"><span class="zh">有多快</span><span class="en">How fast</span></a><a href="paper.html"><span class="zh">对照论文</span><span class="en">vs. the paper</span></a><a href="story.html"><span class="zh">制作记</span><span class="en">Making of</span></a><a href="roadmap.html" aria-current="page"><span class="zh">改进规划</span><span class="en">Roadmap</span></a></nav>
+  <h1 style="margin-top:18px"><span class="zh">下一步先砍主机通信，再提利用率，最后才是上板和更大的模型</span><span class="en">Next: cut host traffic first, then raise utilization; a board and bigger models come last</span></h1>
+  <p class="zh">顺序按实测瓶颈排：现在每个字符要和主机来回传 403 KB，上板后通信比计算慢几十倍，改阵列没有意义。每一步都保留原来的规矩：硬件输出和黄金模型逐位一致，做到检查点就停下汇报。</p>
+  <p class="en" lang="en">The order follows the measured bottlenecks: each character currently moves 403 KB between host and chip, and on a board communication would be tens of times slower than compute, so changing the array would be pointless. Every stage keeps the house rules: hardware output matches the golden model bit for bit, and work stops at each checkpoint to report.</p>
   <div class="scroll" style="margin:20px 0 8px"><table>
-    <tr><th>阶段</th><th>解决什么</th><th>检查点上的目标</th></tr>
-    <tr><td>R1 主机通信瘦身</td><td>每字符 403 KB，其中 330 KB 是重发的指令</td><td class="n">≤ 50 KB/字符</td></tr>
-    <tr><td>R2 批量和流水</td><td>逐字生成时阵列 95% 在等</td><td class="n">64 路并发 ≈ 2,600 字符/秒</td></tr>
-    <tr><td>R3 int4 权重</td><td>权重搬运量</td><td class="n">生成周期减半，loss 增加 &lt; 0.05</td></tr>
-    <tr><td>R4 片上 LayerNorm/softmax</td><td>每层的主机往返</td><td class="n">每字符只传 1 个字符进、65 个 logit 出</td></tr>
-    <tr><td>R5 上 FPGA</td><td>仿真里的数字都是推算</td><td class="n">板上输出和仿真逐位一致</td></tr>
-    <tr><td>R6 GPT-2 small</td><td>模型太小</td><td class="n">13–15 字符/秒（推算）</td></tr>
-    <tr><td>R7 补 MNIST CNN</td><td>原计划阶段 3</td><td class="n">准确率和 int8 Python 版相同</td></tr>
+    <tr><th><span class="zh">阶段</span><span class="en">Stage</span></th><th><span class="zh">解决什么</span><span class="en">Problem</span></th><th><span class="zh">检查点上的目标</span><span class="en">Checkpoint target</span></th></tr>
+    <tr><td><span class="zh">R1 主机通信瘦身</span><span class="en">R1 Slim host traffic</span></td><td><span class="zh">每字符 403 KB，其中 330 KB 是重发的指令</span><span class="en">403 KB per character, 330 KB of it re-sent instructions</span></td><td class="n"><span class="zh">≤ 50 KB/字符</span><span class="en">≤ 50 KB/char</span></td></tr>
+    <tr><td><span class="zh">R2 批量和流水</span><span class="en">R2 Batching and pipelining</span></td><td><span class="zh">逐字生成时阵列 95% 在等</span><span class="en">The array idles 95% of the time in generation</span></td><td class="n"><span class="zh">64 路并发 ≈ 2,600 字符/秒</span><span class="en">64 streams ≈ 2,600 chars/s</span></td></tr>
+    <tr><td><span class="zh">R3 int4 权重</span><span class="en">R3 int4 weights</span></td><td><span class="zh">权重搬运量</span><span class="en">Bytes of weights moved</span></td><td class="n"><span class="zh">生成周期减半，loss 增加 &lt; 0.05</span><span class="en">Half the cycles, loss +&lt; 0.05</span></td></tr>
+    <tr><td><span class="zh">R4 片上 LayerNorm/softmax</span><span class="en">R4 On-chip LayerNorm/softmax</span></td><td><span class="zh">每层的主机往返</span><span class="en">A host round trip per layer</span></td><td class="n"><span class="zh">每字符只传 1 个字符进、65 个 logit 出</span><span class="en">1 character in, 65 logits out</span></td></tr>
+    <tr><td><span class="zh">R5 上 FPGA</span><span class="en">R5 Onto an FPGA</span></td><td><span class="zh">仿真里的数字都是推算</span><span class="en">Simulation numbers are projections</span></td><td class="n"><span class="zh">板上输出和仿真逐位一致</span><span class="en">Board output bit-exact with simulation</span></td></tr>
+    <tr><td><span class="zh">R6 GPT-2 small</span><span class="en">R6 GPT-2 small</span></td><td><span class="zh">模型太小</span><span class="en">The model is tiny</span></td><td class="n"><span class="zh">13–15 字符/秒（推算）</span><span class="en">13–15 chars/s (projected)</span></td></tr>
+    <tr><td><span class="zh">R7 补 MNIST CNN</span><span class="en">R7 The MNIST CNN</span></td><td><span class="zh">原计划阶段 3</span><span class="en">Stage 3 of the original plan</span></td><td class="n"><span class="zh">准确率和 int8 Python 版相同</span><span class="en">Accuracy equal to the int8 Python version</span></td></tr>
   </table></div>
-  <p class="mute" style="font-size:14px">不打算做：把阵列加大到 32×32。实测在 DDR3 带宽下逐字生成只快 7%，而 Artix-7 100T 只有 240 个 DSP。</p>
+  <p class="mute zh" style="font-size:14px">不打算做：把阵列加大到 32×32。实测在 DDR3 带宽下逐字生成只快 7%，而 Artix-7 100T 只有 240 个 DSP。</p>
+  <p class="mute en" lang="en" style="font-size:14px">Not planned: growing the array to 32×32. At DDR3 bandwidth it makes generation only 7% faster, and an Artix-7 100T has just 240 DSPs.</p>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap">
   <div class="phase now">
-    <h3>R1 主机通信瘦身（下一步）</h3>
-    <p>现在一个线性层被拆成成千上万条“装一块、算一块”的指令，指令存储（16K 条）装不下全模型的程序，每个字符都要重发。论文的做法是一条 <code>MatrixMultiply</code> 处理整批数据；这里照这个方向改。</p>
+    <h3><span class="zh">R1 主机通信瘦身（下一步）</span><span class="en">R1 Slim host traffic (next)</span></h3>
+    <p class="zh">现在一个线性层被拆成成千上万条“装一块、算一块”的指令，指令存储（16K 条）装不下全模型的程序，每个字符都要重发。论文的做法是一条 <code>MatrixMultiply</code> 处理整批数据；这里照这个方向改。</p>
+    <p class="en" lang="en">Today a linear layer becomes thousands of "load a tile, compute a tile" instructions; the instruction memory (16K entries) can't hold the whole model's program, so it's re-sent for every character. The paper's way is one <code>MatrixMultiply</code> per batch of data; this stage goes that way.</p>
     <ul>
-      <li>新增 <code>GEMM ub, M, dram, KB, NB, acc, pram, flags</code>：控制器里加地址生成器，硬件自己循环 kb、nb，自己发 LOAD_W/MATMUL/ACT。生成一个字符的指令从约 4 万条降到约 120 条。指令字段要从 64 位扩到 128 位（rtl/tpu.v 的取指和 compiler/isa.py）。</li>
-      <li>新增把 UB 里的 k、v 直接写进权重存储的指令，省掉 KV 缓存的 26 KB 主机写入。</li>
-      <li>旧的四条指令保留，新指令先在仿真里和旧程序比对：同一个 GEMM 两种写法，累加器结果逐位一致。</li>
+      <li class="zh">新增 <code>GEMM ub, M, dram, KB, NB, acc, pram, flags</code>：控制器里加地址生成器，硬件自己循环 kb、nb，自己发 LOAD_W/MATMUL/ACT。生成一个字符的指令从约 4 万条降到约 120 条。指令字段要从 64 位扩到 128 位（rtl/tpu.v 的取指和 compiler/isa.py）。</li>
+      <li class="en" lang="en">Add <code>GEMM ub, M, dram, KB, NB, acc, pram, flags</code>: an address generator in the controller loops over kb and nb in hardware and issues LOAD_W/MATMUL/ACT itself. Instructions per character drop from about 40,000 to about 120. Instructions grow from 64 to 128 bits (fetch in rtl/tpu.v and compiler/isa.py).</li>
+      <li class="zh">新增把 UB 里的 k、v 直接写进权重存储的指令，省掉 KV 缓存的 26 KB 主机写入。</li>
+      <li class="en" lang="en">Add an instruction that writes k and v from the unified buffer straight into weight memory, removing 26 KB of KV-cache writes from the host.</li>
+      <li class="zh">旧的四条指令保留，新指令先在仿真里和旧程序比对：同一个 GEMM 两种写法，累加器结果逐位一致。</li>
+      <li class="en" lang="en">Keep the four existing instructions and check the new one against them in simulation: the same GEMM written both ways must leave bit-identical accumulators.</li>
     </ul>
-    <p class="check">检查点：每字符主机流量 ≤ 50 KB（现在 403 KB）；按 USB 2.0 推算从 62 升到约 190 字符/秒；GPT 生成结果和黄金模型一致。</p>
+    <p class="check zh">检查点：每字符主机流量 ≤ 50 KB（现在 403 KB）；按 USB 2.0 推算从 62 升到约 190 字符/秒；GPT 生成结果和黄金模型一致。</p>
+    <p class="check en" lang="en">Checkpoint: ≤ 50 KB of host traffic per character (403 KB today); over USB 2.0 that projects from 62 to about 190 characters/s; GPT output still matches the golden model.</p>
   </div>
 
   <div class="phase">
-    <h3>R2 批量和流水</h3>
+    <h3><span class="zh">R2 批量和流水</span><span class="en">R2 Batching and pipelining</span></h3>
     <ul>
-      <li>多条文字一起生成：线性层的 M 变成并发数。屋顶线实测，M 从 1 到 4 周期数不变，到 32 才吃满。注意力仍然每条单独算（各有各的 KV 缓存），64 路时会变成主要开销。</li>
-      <li>权重预取加深到 2 块，把每块 20.4 个周期压到 17 以内（装载本身 16 个）。</li>
-      <li>累加器分成两半交替使用，让激活单元读一半时矩阵单元写另一半，去掉每次 ACT 前的排空等待。</li>
+      <li class="zh">多条文字一起生成：线性层的 M 变成并发数。屋顶线实测，M 从 1 到 4 周期数几乎不变，到 32 才吃满。注意力仍然每条单独算（各有各的 KV 缓存），64 路时会变成主要开销。</li>
+      <li class="en" lang="en">Generate several texts at once so a linear layer's M becomes the number of streams. On the measured roofline, M from 1 to 4 costs almost the same cycles and the array saturates at 32. Attention is still per stream (each has its own KV cache) and becomes the main cost at 64 streams.</li>
+      <li class="zh">权重预取加深到 2 块，把每块 20.4 个周期压到 17 以内（装载本身 16 个）。</li>
+      <li class="en" lang="en">Deepen weight prefetch to two tiles, bringing each tile from 20.4 cycles to under 17 (loading itself is 16).</li>
+      <li class="zh">累加器分成两半交替使用，让激活单元读一半时矩阵单元写另一半，去掉每次 ACT 前的排空等待。</li>
+      <li class="en" lang="en">Split the accumulators into two halves used alternately, so the activation unit reads one while the matrix unit writes the other, removing the drain wait before each ACT.</li>
     </ul>
-    <p class="check">检查点：64 路并发实测和估算（约 2,600 字符/秒）相差 10% 以内；单路每块 ≤ 17 个周期。</p>
+    <p class="check zh">检查点：64 路并发实测和估算（约 2,600 字符/秒）相差 10% 以内；单路每块 ≤ 17 个周期。</p>
+    <p class="check en" lang="en">Checkpoint: 64-stream measurement within 10% of the estimate (about 2,600 characters/s); single-stream ≤ 17 cycles per tile.</p>
   </div>
 
   <div class="phase">
-    <h3>R3 int4 权重</h3>
+    <h3><span class="zh">R3 int4 权重</span><span class="en">R3 int4 weights</span></h3>
     <ul>
-      <li>每字节放两个 4 位权重，按组定比例（例如每 32 个一组）。PE 不变，装载器把一行 16 字节拆成两块 16×16 的 4 位权重再扩成 8 位。</li>
-      <li>黄金模型先定义 int4 的取整和比例规则，再量化模型，验证集 loss 和 int8 比较。</li>
+      <li class="zh">每字节放两个 4 位权重，按组定比例（例如每 32 个一组）。PE 不变，装载器把一行 16 字节拆成两块 16×16 的 4 位权重再扩成 8 位。</li>
+      <li class="en" lang="en">Pack two 4-bit weights per byte with per-group scales (e.g. groups of 32). The PE stays the same; the loader splits each 16-byte row into two 16×16 tiles of 4-bit weights and widens them to 8 bits.</li>
+      <li class="zh">黄金模型先定义 int4 的取整和比例规则，再量化模型，验证集 loss 和 int8 比较。</li>
+      <li class="en" lang="en">Define int4 rounding and scaling in the golden model first, then quantize and compare validation loss with int8.</li>
     </ul>
-    <p class="check">检查点：loss 增加 &lt; 0.05；逐字生成周期约减半；逐位一致。</p>
+    <p class="check zh">检查点：loss 增加 &lt; 0.05；逐字生成周期约减半；逐位一致。</p>
+    <p class="check en" lang="en">Checkpoint: loss rises by &lt; 0.05; generation cycles roughly halve; bit-exact.</p>
   </div>
 
   <div class="phase">
-    <h3>R4 片上 LayerNorm 和 softmax</h3>
+    <h3><span class="zh">R4 片上 LayerNorm 和 softmax</span><span class="en">R4 On-chip LayerNorm and softmax</span></h3>
     <ul>
-      <li>softmax：减最大值后查表求指数（定点），累加，再用一次定点除法归一化，输出直接是 int8 概率。</li>
-      <li>LayerNorm：一行求均值和方差（定点），用查表加牛顿迭代求 1/√x。</li>
-      <li>残差相加改成定点，放在激活单元后面。规则先写进黄金模型，主机版和硬件版逐位一致。</li>
+      <li class="zh">softmax：减最大值后查表求指数（定点），累加，再用一次定点除法归一化，输出直接是 int8 概率。</li>
+      <li class="en" lang="en">softmax: subtract the max, look up the exponent in a fixed-point table, sum, normalize with one fixed-point division, and output int8 probabilities directly.</li>
+      <li class="zh">LayerNorm：一行求均值和方差（定点），用查表加牛顿迭代求 1/√x。</li>
+      <li class="en" lang="en">LayerNorm: fixed-point mean and variance per row; 1/√x from a table plus Newton iterations.</li>
+      <li class="zh">残差相加改成定点，放在激活单元后面。规则先写进黄金模型，主机版和硬件版逐位一致。</li>
+      <li class="en" lang="en">Residual adds in fixed point after the activation unit. Rules go into the golden model first; host and hardware versions must match bit for bit.</li>
     </ul>
-    <p class="check">检查点：一个字符的整个前向不需要主机插手；生成质量（验证集 loss）和现在相比增加 &lt; 0.05。</p>
+    <p class="check zh">检查点：一个字符的整个前向不需要主机插手；生成质量（验证集 loss）和现在相比增加 &lt; 0.05。</p>
+    <p class="check en" lang="en">Checkpoint: a character's whole forward pass runs without the host; validation loss rises by &lt; 0.05.</p>
   </div>
 
   <div class="phase">
-    <h3>R5 上 FPGA（原计划阶段 5）</h3>
+    <h3><span class="zh">R5 上 FPGA（原计划阶段 5）</span><span class="en">R5 Onto an FPGA (stage 5 of the original plan)</span></h3>
     <ul>
-      <li>综合：Lattice 芯片用 Yosys + nextpnr，Xilinx 用 Vivado。先看 DSP、BRAM、LUT 用量和最高频率；256 个乘法器超过 Artix-7 100T 的 240 个 DSP，要把两个 int8 乘法塞进一个 DSP48，或者一部分用 LUT 实现。</li>
-      <li>时序：阵列到累加器、激活单元的 64 位乘法可能需要加流水线寄存器。</li>
-      <li>权重存储接板载 DDR3（Xilinx MIG），主机接口用 USB（FT232H/FT601 一类），不用 UART。</li>
+      <li class="zh">综合：Lattice 芯片用 Yosys + nextpnr，Xilinx 用 Vivado。先看 DSP、BRAM、LUT 用量和最高频率；256 个乘法器超过 Artix-7 100T 的 240 个 DSP，要把两个 int8 乘法塞进一个 DSP48，或者一部分用 LUT 实现。</li>
+      <li class="en" lang="en">Synthesis: Yosys + nextpnr for Lattice parts, Vivado for Xilinx. Check DSP, BRAM and LUT use and the maximum clock first; 256 multipliers exceed the Artix-7 100T's 240 DSPs, so either pack two int8 multiplies into one DSP48 or build some from LUTs.</li>
+      <li class="zh">时序：阵列到累加器、激活单元的 64 位乘法可能需要加流水线寄存器。</li>
+      <li class="en" lang="en">Timing: the array-to-accumulator path and the activation unit's 64-bit multiply may need extra pipeline registers.</li>
+      <li class="zh">权重存储接板载 DDR3（Xilinx MIG），主机接口用 USB（FT232H/FT601 一类），不用 UART。</li>
+      <li class="en" lang="en">Weight memory on the board's DDR3 (Xilinx MIG); host link over USB (FT232H/FT601 class), not UART.</li>
     </ul>
-    <p class="check">检查点：板上生成的文字和仿真一致；实测字符/秒和推算对照，差距要能解释。</p>
+    <p class="check zh">检查点：板上生成的文字和仿真一致；实测字符/秒和推算对照，差距要能解释。</p>
+    <p class="check en" lang="en">Checkpoint: text generated on the board matches simulation; measured characters/s compared with the projection, with any gap explained.</p>
   </div>
 
   <div class="phase">
-    <h3>R6 GPT-2 small</h3>
+    <h3><span class="zh">R6 GPT-2 small</span><span class="en">R6 GPT-2 small</span></h3>
     <ul>
-      <li>124M 参数，int8 共 124 MB，必须放在 DDR3；输出层（768×50257）占 31% 的权重。</li>
-      <li>GELU 先放主机，或用查表做在激活单元里；分词器在主机。</li>
+      <li class="zh">124M 参数，int8 共 124 MB，必须放在 DDR3；输出层（768×50257）占 31% 的权重。</li>
+      <li class="en" lang="en">124M parameters, 124 MB in int8, so it must live in DDR3; the output layer (768×50257) is 31% of the weights.</li>
+      <li class="zh">GELU 先放主机，或用查表做在激活单元里；分词器在主机。</li>
+      <li class="en" lang="en">GELU on the host at first, or as a lookup table in the activation unit; the tokenizer stays on the host.</li>
     </ul>
-    <p class="check">检查点：生成的 token 和 Python int8 参考一致；推算 13–15 字符/秒，实测对照。</p>
+    <p class="check zh">检查点：生成的 token 和 Python int8 参考一致；推算 13–15 字符/秒，实测对照。</p>
+    <p class="check en" lang="en">Checkpoint: generated tokens match the Python int8 reference; projected 13–15 characters/s, checked against measurement.</p>
   </div>
 
   <div class="phase">
-    <h3>R7 补 MNIST CNN（原计划阶段 3）</h3>
+    <h3><span class="zh">R7 补 MNIST CNN（原计划阶段 3）</span><span class="en">R7 The MNIST CNN (stage 3 of the original plan)</span></h3>
     <ul>
-      <li>激活单元加 2×2 最大池化；卷积先在主机做 im2col 展开。</li>
-      <li>先确认 MNIST 的获取渠道和使用条款。</li>
+      <li class="zh">激活单元加 2×2 最大池化；卷积先在主机做 im2col 展开。</li>
+      <li class="en" lang="en">Add 2×2 max pooling to the activation unit; convolutions use im2col on the host at first.</li>
+      <li class="zh">先确认 MNIST 的获取渠道和使用条款。</li>
+      <li class="en" lang="en">Confirm where to get MNIST and its terms of use first.</li>
     </ul>
-    <p class="check">检查点：每层输出逐位一致；测试集准确率和 int8 Python 版完全相同；报告每张图的周期数。</p>
+    <p class="check zh">检查点：每层输出逐位一致；测试集准确率和 int8 Python 版完全相同；报告每张图的周期数。</p>
+    <p class="check en" lang="en">Checkpoint: every layer bit-exact; test accuracy identical to the int8 Python version; cycles per image reported.</p>
   </div>
 </div></section>
 </body>
